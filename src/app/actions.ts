@@ -19,6 +19,16 @@ import {
   loadMutablePlayer,
   requireUser,
 } from "@/lib/game";
+import {
+  type Lockout,
+  addMorale,
+  applyItem,
+  escapeItem,
+  isLockout,
+  namedItem,
+  planEscape,
+  purchaseRefusal,
+} from "@/lib/items";
 import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, clamp, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +37,6 @@ import type {
   ActionResult,
   Boss,
   FightReport,
-  Item,
   TrainStat,
 } from "@/lib/types";
 
@@ -36,7 +45,8 @@ const MAX_ATTEMPTS = 8;
 
 /** What an action decided. Nothing is saved until `takeTurn` commits it. */
 type Turn =
-  | { refused: Message }
+  /** `over` means the screen that sent this is out of date and has to be redrawn. */
+  | { refused: Message; over?: boolean }
   | {
       kind: string;
       message: Message;
@@ -75,7 +85,10 @@ async function takeTurn(
       const player = await loadMutablePlayer(auth.user.id);
       const before = { ...player.profile };
       const turn = await play(player);
-      if ("refused" in turn) return { ok: false, message: turn.refused };
+      if ("refused" in turn) {
+        if (turn.over) revalidatePath("/");
+        return { ok: false, message: turn.refused };
+      }
 
       const { kind, message, success, item, effects, fight } = turn;
       if (await commitAction(player.profile, kind, message, item)) {
@@ -99,19 +112,8 @@ function named(name: string, ref: string, value: string): Pick<Message, "params"
   return { params: { [name]: value }, refs: { [name]: ref } };
 }
 
-function namedItem(item: Item) {
-  return named("item", `item.${item.slug}.name`, item.name);
-}
-
 function namedBoss(boss: Boss) {
   return named("boss", `boss.${boss.floor}.name`, boss.name);
-}
-
-/** Adds Morale up to the player's maximum. The memo reports what was really added. */
-function addMorale(profile: Player["profile"], amount: number): Message {
-  const before = profile.happy;
-  profile.happy = clamp(before + amount, 0, profile.happy_max);
-  return { key: "log.shop.morale", params: { n: profile.happy - before } };
 }
 
 function levelUpNote(leveled: number, level: number): Message[] {
@@ -285,17 +287,15 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
   return takeTurn("err.buy", ({ profile, items, inventory }) => {
     const item = items.find((row) => row.id === itemId);
     if (!item) return refuse("err.itemMissing");
-    const { params, refs } = namedItem(item);
-    if (profile.level < item.min_level) {
-      return refuse("err.itemLevel", { ...params, level: item.min_level }, refs);
-    }
-    if (profile.cash < item.price) return refuse("err.cash");
+    const refused = purchaseRefusal(profile, item);
+    if (refused) return { refused };
     if (item.kind !== "consumable" && inventoryQty(inventory, item.id) > 0) {
       return refuse("err.owned");
     }
 
     profile.cash -= item.price;
 
+    const { params, refs } = namedItem(item);
     return {
       kind: "shop",
       success: true,
@@ -314,17 +314,7 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     if (item.clears_hospital && !hospitalActive) return refuse("err.mcOnly");
     if (item.clears_jail && !jailActive) return refuse("err.pillOnly");
 
-    if (item.clears_hospital) {
-      profile.hospital_until = null;
-      profile.life = profile.life_max;
-    }
-    if (item.clears_jail) {
-      profile.jail_until = null;
-    }
-
-    profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
-    const more = item.happy_delta ? [addMorale(profile, item.happy_delta)] : [];
-    profile.life = clamp(profile.life + item.life_delta, 0, profile.life_max);
+    const more = applyItem(profile, item);
 
     return {
       kind: "item",
@@ -332,6 +322,19 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
       message: { key: "log.item.use", ...namedItem(item), more },
       item: { id: item.id, delta: -1 },
     };
+  });
+}
+
+/** Leaves the ward or detention in one step, buying the item first if it is not owned. */
+export async function escapeLockout(lockout: Lockout, until: string): Promise<ActionResult> {
+  return takeTurn("err.escape", ({ profile, items, inventory }) => {
+    const item = isLockout(lockout) ? escapeItem(items, lockout) : undefined;
+    if (!item) return refuse("err.itemMissing");
+
+    const owned = inventoryQty(inventory, item.id);
+    const result = planEscape(profile, item, owned, lockout, until, Date.now());
+    if ("refused" in result) return result;
+    return { kind: "item", success: true, ...result };
   });
 }
 

@@ -138,7 +138,14 @@ export function ActionButton({
 }
 
 /** The sentence under the clicked button. Stays until the next action. */
-export function ActionFeedback({ scope, popups = false }: { scope: string; popups?: boolean }) {
+export function ActionFeedback({
+  scope,
+  popupsFor,
+}: {
+  scope: string;
+  /** An action whose button is gone, so its popups have to appear here instead. */
+  popupsFor?: ActionId;
+}) {
   const { state } = useContext(ActionContext);
   const { render } = useLanguage();
   const feedback = state.feedback?.id.split("/")[0] === scope ? state.feedback : null;
@@ -157,7 +164,7 @@ export function ActionFeedback({ scope, popups = false }: { scope: string; popup
             {render(result.message)}
             {detail ? <code lang="en">{detail}</code> : null}
           </p>
-          {popups ? <Popups key={`pop-${feedback.nonce}`} result={result} /> : null}
+          {feedback.id === popupsFor ? <Popups key={`pop-${feedback.nonce}`} result={result} /> : null}
         </>
       ) : null}
     </div>

@@ -2,6 +2,7 @@
 
 import { buyItem, consumeItem, equipItem } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
+import { EscapeButton } from "@/components/escape-button";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
@@ -16,6 +17,13 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     profile.equipped_weapon_id === item.id || profile.equipped_armor_id === item.id;
   const consumable = item.kind === "consumable";
   const name = itemName(lang, item);
+  const lockout =
+    item.clears_hospital && game.hospitalActive
+      ? "hospital"
+      : item.clears_jail && game.jailActive
+        ? "jail"
+        : null;
+  const escapeId = `item:${item.id}/escape` as const;
 
   const effects = [
     item.energy_delta ? t("shop.effect.energy", { n: item.energy_delta }) : null,
@@ -81,36 +89,40 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         ))}
       </div>
       <div className="card-actions">
-        <div className="grid grid-cols-2 gap-4">
-          <ActionButton
-            id={`item:${item.id}/buy`}
-            tone="mint"
-            label={t("shop.buy")}
-            description={name}
-            reason={buyReason}
-            action={() => buyItem(item.id)}
-          />
-          {consumable ? (
+        {lockout ? (
+          <EscapeButton id={escapeId} item={item} lockout={lockout} game={game} />
+        ) : (
+          <div className="grid grid-cols-2 gap-4">
             <ActionButton
-              id={`item:${item.id}/use`}
-              tone="yellow"
-              label={t("shop.use")}
+              id={`item:${item.id}/buy`}
+              tone="mint"
+              label={t("shop.buy")}
               description={name}
-              reason={useReason}
-              action={() => consumeItem(item.id)}
+              reason={buyReason}
+              action={() => buyItem(item.id)}
             />
-          ) : (
-            <ActionButton
-              id={`item:${item.id}/equip`}
-              tone="blue"
-              label={t("shop.equip")}
-              description={name}
-              reason={equipReason}
-              action={() => equipItem(item.id)}
-            />
-          )}
-        </div>
-        <ActionFeedback scope={`item:${item.id}`} />
+            {consumable ? (
+              <ActionButton
+                id={`item:${item.id}/use`}
+                tone="yellow"
+                label={t("shop.use")}
+                description={name}
+                reason={useReason}
+                action={() => consumeItem(item.id)}
+              />
+            ) : (
+              <ActionButton
+                id={`item:${item.id}/equip`}
+                tone="blue"
+                label={t("shop.equip")}
+                description={name}
+                reason={equipReason}
+                action={() => equipItem(item.id)}
+              />
+            )}
+          </div>
+        )}
+        <ActionFeedback scope={`item:${item.id}`} popupsFor={lockout ? undefined : escapeId} />
       </div>
     </article>
   );

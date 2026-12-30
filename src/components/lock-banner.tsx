@@ -1,22 +1,18 @@
 "use client";
 
-import { buyItem, consumeItem } from "@/app/actions";
-import { ActionButton, ActionFeedback } from "@/components/action-button";
+import { ActionFeedback } from "@/components/action-button";
 import { Countdown } from "@/components/countdown";
+import { EscapeButton } from "@/components/escape-button";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon } from "@/components/pixel-icons";
-import { itemName } from "@/i18n/message";
+import { escapeItem } from "@/lib/items";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 /** HR Detention or Burnout Ward: the countdown, and the item that ends it early. */
 export function LockBanner({ game }: { game: LiveSnapshot }) {
-  const { lang, t } = useLanguage();
+  const { t } = useLanguage();
   const kind = game.hospitalActive ? "hospital" : game.jailActive ? "jail" : null;
-  const item = game.items.find((row) =>
-    kind === "hospital" ? row.clears_hospital : row.clears_jail,
-  );
-  const owned = game.inventory.find((row) => row.item_id === item?.id)?.quantity ?? 0;
-  const short = item ? item.price - game.profile.cash : 0;
+  const item = kind ? escapeItem(game.items, kind) : undefined;
 
   return (
     <>
@@ -34,34 +30,12 @@ export function LockBanner({ game }: { game: LiveSnapshot }) {
           </div>
           {item ? (
             <div className="lock-action">
-              {owned > 0 ? (
-                <ActionButton
-                  id="escape/use"
-                  tone="mint"
-                  label={t("lock.use", { item: itemName(lang, item) })}
-                  reason={game.serviceRoleReady ? null : t("reason.serviceRole")}
-                  action={() => consumeItem(item.id)}
-                />
-              ) : (
-                <ActionButton
-                  id="escape/buy"
-                  tone="yellow"
-                  label={t("lock.buy", { item: itemName(lang, item), price: item.price })}
-                  reason={
-                    !game.serviceRoleReady
-                      ? t("reason.serviceRole")
-                      : short > 0
-                        ? t("reason.cash", { n: short })
-                        : null
-                  }
-                  action={() => buyItem(item.id)}
-                />
-              )}
+              <EscapeButton id="escape/go" item={item} lockout={kind} game={game} />
             </div>
           ) : null}
         </section>
       ) : null}
-      <ActionFeedback scope="escape" popups={!kind} />
+      <ActionFeedback scope="escape" popupsFor={kind ? undefined : "escape/go"} />
     </>
   );
 }

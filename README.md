@@ -63,6 +63,7 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code. Use the `service_role` secret, not the anon key.
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation. Page loads only display it; actions save it.
 - Every action saves through the `commit_action` database function: profile, item and memo together, or nothing. It refuses if the player changed since they were loaded (`profiles.version`), and the action starts again from the fresh row. Only `service_role` can execute it.
+- Leaving the Burnout Ward or HR Detention is one action, `escapeLockout`: it uses an owned Fake MC or Efficient Pill, or buys and uses one in the same save. The button sends the end time of the lockout it was shown for, so a late click is refused instead of paying for a lockout that is already over.
 - To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly.
 
 ## Bars
