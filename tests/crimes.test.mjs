@@ -13,6 +13,7 @@ registerHooks({
 });
 
 const { CRIMES, CRIME_TIERS, crimeChance, getCrime } = await import("../src/lib/crimes.ts");
+const { xpToNextLevel } = await import("../src/lib/regen.ts");
 const { SPRITES } = await import("../src/components/pixel-sprites.ts");
 const { translations } = await import("../src/i18n/translations.ts");
 const { encodeMessage } = await import("../src/i18n/message.ts");
@@ -20,7 +21,6 @@ const { renderLog } = await import("../src/i18n/legacy-log.ts");
 
 const CJK = /[\u3400-\u9fff]/;
 const maxAudacity = (level) => 14 + level;
-const average = (crime) => (crime.cashMin + crime.cashMax) / 2;
 
 describe("the ten actions", () => {
   test("three Low, four Mid and three High, listed in unlock order", () => {
@@ -52,29 +52,19 @@ describe("the ten actions", () => {
     for (const crime of CRIMES) assert.ok(crime.nerveCost <= maxAudacity(crime.minLevel), crime.id);
   });
 
-  // The four actions these ten replaced. Drop this test when the economy is rebalanced.
-  test("none pays more per Audacity than the best action before them", () => {
-    const before = [
-      { nerveCost: 2, successChance: 88, cashMin: 12, cashMax: 28, xp: 8 },
-      { nerveCost: 3, successChance: 70, cashMin: 30, cashMax: 55, xp: 16 },
-      { nerveCost: 5, successChance: 52, cashMin: 70, cashMax: 120, xp: 28 },
-      { nerveCost: 8, successChance: 34, cashMin: 140, cashMax: 240, xp: 48 },
-    ];
-    for (let level = 1; level <= 40; level += 1) {
-      for (let dexterity = 10; dexterity <= 800; dexterity += 2) {
-        const player = { dexterity, nerve_max: maxAudacity(level) };
-        const pay = (crime, reward) =>
-          ((crimeChance(crime, player) / 100) * reward(crime)) / crime.nerveCost;
-        for (const reward of [average, (crime) => crime.xp]) {
-          const ceiling = Math.max(...before.map((crime) => pay(crime, reward)));
-          for (const crime of CRIMES.filter(({ minLevel }) => minLevel <= level)) {
-            assert.ok(
-              pay(crime, reward) <= ceiling + 1e-9,
-              `${crime.id} at L${level}, dexterity ${dexterity}`,
-            );
-          }
-        }
+  test("a refill never pays for the next one, even when every roll wins", () => {
+    for (let level = 1; level <= 500; level += 1) {
+      const open = CRIMES.filter(({ minLevel }) => minLevel <= level);
+      const most = [0];
+      for (let audacity = 1; audacity <= maxAudacity(level); audacity += 1) {
+        most[audacity] = Math.max(
+          most[audacity - 1],
+          ...open
+            .filter(({ nerveCost }) => nerveCost <= audacity)
+            .map(({ nerveCost, xp }) => most[audacity - nerveCost] + xp),
+        );
       }
+      assert.ok(most.at(-1) <= 0.75 * xpToNextLevel(level), `level ${level}: ${most.at(-1)} XP`);
     }
   });
 

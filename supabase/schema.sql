@@ -38,14 +38,17 @@ create table if not exists public.bosses (
   dexterity integer not null,
   cash_reward integer not null,
   xp_reward integer not null,
-  job_title text not null
+  job_title text not null,
+  repeat_cash_reward integer not null default 0,
+  repeat_xp_reward integer not null default 0,
+  wait_minutes integer not null default 0
 );
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username text not null,
   cash integer not null default 250 check (cash >= 0),
-  xp integer not null default 0 check (xp >= 0),
+  xp bigint not null default 0 check (xp >= 0),
   level integer not null default 1 check (level >= 1),
   energy integer not null default 100 check (energy >= 0),
   energy_max integer not null default 100 check (energy_max > 0),
@@ -71,13 +74,28 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   life_updated_at timestamptz not null default now(),
-  version bigint not null default 0
+  version bigint not null default 0,
+  xp_curve smallint not null default 1,
+  boss_ready_at jsonb not null default '{}',
+  drinks_today integer not null default 0,
+  drinks_day date
 );
 
 -- `create table if not exists` skips columns on a database that already has the table.
 alter table public.profiles
   add column if not exists life_updated_at timestamptz not null default now(),
-  add column if not exists version bigint not null default 0;
+  add column if not exists version bigint not null default 0,
+  add column if not exists xp_curve smallint not null default 1,
+  add column if not exists boss_ready_at jsonb not null default '{}',
+  add column if not exists drinks_today integer not null default 0,
+  add column if not exists drinks_day date;
+
+alter table public.profiles alter column xp type bigint;
+
+alter table public.bosses
+  add column if not exists repeat_cash_reward integer not null default 0,
+  add column if not exists repeat_xp_reward integer not null default 0,
+  add column if not exists wait_minutes integer not null default 0;
 
 create table if not exists public.player_inventory (
   user_id uuid not null references public.profiles (id) on delete cascade,
@@ -174,6 +192,12 @@ begin
     return false;
   end if;
 
+  -- A server from before the XP curve changed does not send xp_curve. It would
+  -- read the new, larger totals as dozens of levels, so it may not save them.
+  if n.xp_curve > coalesce((p_profile ->> 'xp_curve')::integer, 1) then
+    raise exception 'The game was just updated. Reload the page.';
+  end if;
+
   n := jsonb_populate_record(n, p_profile);
 
   update public.profiles set
@@ -202,6 +226,10 @@ begin
     jail_until = n.jail_until,
     hospital_until = n.hospital_until,
     bathroom_ready_at = n.bathroom_ready_at,
+    xp_curve = n.xp_curve,
+    boss_ready_at = n.boss_ready_at,
+    drinks_today = n.drinks_today,
+    drinks_day = n.drinks_day,
     updated_at = now()
   where id = p_user;
 
@@ -334,11 +362,11 @@ on conflict (id) do nothing;
 
 insert into public.bosses (
   id, floor, name, name_zh, hp, strength, defense, speed, dexterity,
-  cash_reward, xp_reward, job_title
+  cash_reward, xp_reward, job_title, repeat_cash_reward, repeat_xp_reward, wait_minutes
 ) values
-  (1, 1, 'Floor 1 Senior', '一楼前辈', 42, 12, 8, 10, 9, 90, 45, 'Associate 专员'),
-  (2, 2, 'Floor 2 Manager', '二楼经理', 70, 16, 12, 12, 11, 160, 80, 'Senior Associate 高级专员'),
-  (3, 3, 'Floor 3 Director', '三楼总监', 105, 21, 16, 14, 13, 260, 130, 'Supervisor 主管'),
-  (4, 4, 'Floor 4 VP', '四楼副总裁', 150, 27, 21, 16, 16, 400, 200, 'Manager 经理'),
-  (5, 5, 'Floor 5 CEO', '五楼总裁', 210, 34, 26, 18, 18, 700, 350, 'Clock-Out Legend 准点下班传说')
+  (1, 1, 'Floor 1 Senior', '一楼前辈', 42, 12, 8, 10, 9, 90, 45, 'Associate 专员', 30, 15, 60),
+  (2, 2, 'Floor 2 Manager', '二楼经理', 80, 20, 16, 14, 14, 160, 80, 'Senior Associate 高级专员', 50, 25, 90),
+  (3, 3, 'Floor 3 Director', '三楼总监', 180, 45, 40, 30, 30, 260, 130, 'Supervisor 主管', 90, 45, 120),
+  (4, 4, 'Floor 4 VP', '四楼副总裁', 450, 100, 90, 60, 60, 400, 200, 'Manager 经理', 130, 65, 150),
+  (5, 5, 'Floor 5 CEO', '五楼总裁', 1000, 190, 170, 110, 110, 700, 350, 'Clock-Out Legend 准点下班传说', 230, 115, 180)
 on conflict (id) do nothing;

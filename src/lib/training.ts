@@ -1,5 +1,5 @@
 import type { Message } from "@/i18n/message";
-import { TRAIN_COST } from "@/lib/costs";
+import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
 import { clamp, spendBar } from "@/lib/regen";
 import type { ActionEffects, Profile, TrainStat } from "@/lib/types";
 
@@ -18,6 +18,7 @@ function isSessionCount(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) >= 1;
 }
 
+/** Coffee is the only limit. Training with an empty Happy bar still works, for the smallest gains. */
 export function maxSessions(energy: number): number {
   return Math.floor(energy / TRAIN_COST);
 }
@@ -60,7 +61,7 @@ export function planTraining(
     const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
     profile[stat] += Math.max(1, Math.round(1 + morale * 2 + roll()));
     spendBar(profile, "energy", TRAIN_COST, now);
-    profile.happy = clamp(profile.happy - 1, 0, profile.happy_max);
+    profile.happy = clamp(profile.happy - TRAIN_HAPPY, 0, profile.happy_max);
   }
 
   const gain = profile[stat] - before[stat];

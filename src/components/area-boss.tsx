@@ -6,9 +6,10 @@ import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
 import { lockReason } from "@/lib/lock-reason";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
-import { bossName, jobTitle, oneLanguage } from "@/i18n/message";
+import { bossName, jobTitle } from "@/i18n/message";
+import { bossReward, bossWaitMs, isCleared } from "@/lib/bosses";
 import { fightCost } from "@/lib/costs";
-import type { Boss } from "@/lib/types";
+import { formatMs } from "@/lib/format-ms";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 export function AreaBoss({ game }: { game: LiveSnapshot }) {
@@ -16,27 +17,25 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
   const { profile, bosses } = game;
   const locked = lockReason(game);
 
-  function isCleared(boss: Boss): boolean {
-    if (boss.floor < profile.floor_unlocked) return true;
-    // The top floor has no next floor to unlock; its title is the trophy.
-    return oneLanguage("en", boss.job_title) === oneLanguage("en", profile.job_title);
-  }
-
   return (
     <div className="card-grid">
       {bosses.map((boss) => {
         const cost = fightCost(boss.floor);
         const lockedFloor = boss.floor > profile.floor_unlocked;
-        const cleared = isCleared(boss);
+        const cleared = isCleared(profile, boss);
+        const reward = bossReward(profile, boss);
+        const wait = bossWaitMs(profile, boss.floor, game.now);
         const name = bossName(lang, boss);
         const sprite = `boss-${boss.floor}`;
         const reason = lockedFloor
           ? t("reason.floor", { n: boss.floor - 1 })
           : locked
             ? t(locked)
-            : profile.energy < cost
-              ? t("reason.energy", { need: cost, have: profile.energy })
-              : null;
+            : wait
+              ? t("reason.bossWait", { time: formatMs(wait) })
+              : profile.energy < cost
+                ? t("reason.energy", { need: cost, have: profile.energy })
+                : null;
         const stats = [
           [t("stat.hp"), boss.hp],
           [t("stat.strength.abbr"), boss.strength],
@@ -85,11 +84,15 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
               </span>
               <span className="chip chip-yellow">
                 <PixelIcon name="cash" size={18} />
-                <span className="digits">${boss.cash_reward}</span>
+                {t(cleared ? "boss.repeatWin" : "boss.firstWin", { n: reward.cash })}
               </span>
               <span className="chip chip-blue">
                 <PixelIcon name="xp" size={18} />
-                {t("crime.xp", { n: boss.xp_reward })}
+                {t("crime.xp", { n: reward.xp })}
+              </span>
+              <span className="chip">
+                <PixelIcon name="clock" size={18} />
+                {t("boss.wait", { n: boss.wait_minutes / 60 })}
               </span>
             </div>
             <div className="card-actions">
