@@ -122,7 +122,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             )}
           </div>
         )}
-        <ActionFeedback scope={`item:${item.id}`} popupsFor={lockout ? undefined : escapeId} />
+        <ActionFeedback scope={`item:${item.id}`} popupsFor={escapeId} />
       </div>
     </article>
   );

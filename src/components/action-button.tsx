@@ -86,6 +86,7 @@ export function ActionButton({
   label,
   description,
   reason,
+  popups = true,
   action,
 }: {
   id: ActionId;
@@ -95,6 +96,8 @@ export function ActionButton({
   description?: string;
   /** Why the button cannot be used right now. */
   reason?: string | null;
+  /** False when the button goes away on success. `ActionFeedback` shows them instead. */
+  popups?: boolean;
   action: () => Promise<ActionResult>;
 }) {
   const { state, run } = useContext(ActionContext);
@@ -133,7 +136,7 @@ export function ActionButton({
           </span>
         ) : null}
       </button>
-      {feedback ? <Popups key={feedback.nonce} result={feedback.result} /> : null}
+      {feedback && popups ? <Popups key={feedback.nonce} result={feedback.result} /> : null}
     </div>
   );
 }
@@ -144,7 +147,7 @@ export function ActionFeedback({
   popupsFor,
 }: {
   scope: string;
-  /** An action whose button is gone, so its popups have to appear here instead. */
+  /** The action whose button has `popups` off. */
   popupsFor?: ActionId;
 }) {
   const { state } = useContext(ActionContext);
