@@ -3,6 +3,7 @@
 import { useLanguage } from "@/components/language-provider";
 import { GearEffectLines } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
+import { formatNumber } from "@/i18n/number";
 import { itemName } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/gear";
 import type { GameSnapshot, Item } from "@/lib/types";
@@ -44,7 +45,7 @@ export function Loadout({ game }: { game: GameSnapshot }) {
       <div className="chips" role="group" aria-label={t("gear.bonus")}>
         {stats.map(([stat, value]) => (
           <span key={stat} className={`chip ${value ? "chip-mint" : ""}`}>
-            {t(`stat.${stat}.abbr`)} <span className="digits">+{value}</span>
+            {t(`stat.${stat}.abbr`)} +{formatNumber(value)}
           </span>
         ))}
       </div>

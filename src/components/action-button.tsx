@@ -4,6 +4,7 @@ import { createContext, useContext, useId, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import type { Tone } from "@/components/pixel-bar";
 import type { MessageKey, Params } from "@/i18n/message";
+import { formatNumber } from "@/i18n/number";
 import type { ActionResult } from "@/lib/types";
 
 /** `scope/name`, for example `item:5/buy`. The scope decides which card shows the result. */
@@ -25,7 +26,7 @@ export const ActionContext = createContext<{ state: ActionState; run: RunAction 
 type Popup = { text: string; tone: Tone };
 
 function signed(n: number): string {
-  return n > 0 ? `+${n}` : String(n);
+  return n > 0 ? `+${formatNumber(n)}` : formatNumber(n);
 }
 
 export function popupsFor(

@@ -10,7 +10,7 @@ export function OfficeClock({ now }: { now: number }) {
     <div className="office-clock">
       <PixelIcon name="clock" size={18} />
       <p>
-        <time dateTime={new Date(now).toISOString()}>
+        <time className="digits" dateTime={new Date(now).toISOString()}>
           {formatWeekday(lang, now)} {formatDate(lang, now)} <b>{formatTime(lang, now)}</b>
         </time>{" "}
         <span className="lg:block">{t("time.zone")}</span>

@@ -7,6 +7,7 @@ export const NERVE_REGEN_MS = 5 * 60 * 1000;
 export const LIFE_REGEN_MS = 6 * 60 * 1000;
 export const HOSPITAL_MS = 8 * 60 * 1000;
 export const BATHROOM_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+export const BATHROOM_HAPPY = 20;
 
 export type RegeneratingProfile = {
   energy: number;

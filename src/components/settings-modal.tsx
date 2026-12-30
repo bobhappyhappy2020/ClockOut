@@ -49,7 +49,7 @@ export function SettingsModal() {
             {t("settings.title")}
           </h2>
           <button className="key key-slate key-icon" aria-label={t("settings.close")}>
-            <span aria-hidden="true">×</span>
+            <PixelIcon name="close" size={20} />
           </button>
         </header>
         <fieldset className="mt-5">

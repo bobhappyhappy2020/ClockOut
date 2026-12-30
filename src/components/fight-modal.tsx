@@ -6,6 +6,7 @@ import { PixelBar } from "@/components/pixel-bar";
 import { PixelIcon, hasSprite, type SpriteName } from "@/components/pixel-icons";
 import { type ReplayFrame, replayFrame, stepTimes } from "@/lib/fight-replay";
 import type { MessageKey } from "@/i18n/message";
+import { formatNumber } from "@/i18n/number";
 import type { ActionResult, FightReport, FightStatus, FighterSide } from "@/lib/types";
 
 /** Ignores a second tap on Skip, which would otherwise close the result unread. */
@@ -67,13 +68,13 @@ function Fighter({
           aria-hidden="true"
         >
           {hit.word ? <small>{t(`fight.word.${hit.word}`)}</small> : null}
-          {hit.damage !== null ? `-${hit.damage}` : hit.word ? null : t("fight.miss")}
+          {hit.damage !== null ? `-${formatNumber(hit.damage)}` : hit.word ? null : t("fight.miss")}
         </span>
       ))}
       {frame.hits.map((hit) =>
         hit.heal && side === "player" ? (
           <span key={`heal-${hit.index}`} className="hit hit-heal" aria-hidden="true">
-            +{hit.heal}
+            +{formatNumber(hit.heal)}
           </span>
         ) : null,
       )}
@@ -89,9 +90,7 @@ function StatusIcons({ status }: { status: FightStatus }) {
       {(Object.keys(status) as Array<keyof FightStatus>).map((name) => (
         <li key={name} className="chip" title={t(`fight.status.${name}`, { n: status[name] ?? 0 })}>
           <PixelIcon name={`status-${name}`} size={18} />
-          {name === "weak" || name === "bleed" ? (
-            <span className="digits">{status[name]}</span>
-          ) : null}
+          {name === "weak" || name === "bleed" ? status[name] : null}
           <span className="sr-only">{t(`fight.status.${name}`, { n: status[name] ?? 0 })}</span>
         </li>
       ))}
@@ -259,7 +258,7 @@ export function FightModal({
                 {turn ? (
                   <b aria-hidden="true" data-miss={turn.damage === null}>
                     {turn.damage !== null
-                      ? `-${turn.damage}`
+                      ? `-${formatNumber(turn.damage)}`
                       : t(turn.word ? `fight.word.${turn.word}` : "fight.miss")}
                   </b>
                 ) : null}

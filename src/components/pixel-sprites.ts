@@ -119,6 +119,18 @@ export const SPRITES = {
     ".ww.wwww.ww.",
     "....wwww....",
   ],
+  close: [
+    "ww......ww",
+    "www....www",
+    ".www..www.",
+    "..wwwwww..",
+    "...wwww...",
+    "...wwww...",
+    "..wwwwww..",
+    ".www..www.",
+    "www....www",
+    "ww......ww",
+  ],
   desk: [
     ".gggggggggg.",
     ".gkkkkkkkkg.",

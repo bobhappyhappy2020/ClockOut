@@ -6,6 +6,8 @@ The click loop (crimes, training, shop, boss fights) runs in Next.js Server Acti
 
 A boss fight is decided and saved before the player sees it. The action returns every turn, and `src/components/fight-modal.tsx` replays them; `src/lib/fight-replay.ts` holds the timing. Skipping, reloading or closing the tab changes nothing. The rounds stay readable from the boss card until the next fight or a reload.
 
+Before changing anything, read the short [rules for every change](AGENTS.md).
+
 ## Local setup
 
 1. Create a Supabase project.
@@ -151,6 +153,8 @@ Set the same env vars in the Vercel project:
 
 Add the Vercel URLs to the Supabase redirect allow list, as described under [Auth](#auth).
 
+`vercel.json` runs the functions in Dublin (`dub1`) because the Supabase project is in Ireland (`eu-west-1`). One action makes several database trips in a row, so if the database ever moves, move this region with it.
+
 Merging to `main` deploys to production, but the database is updated by hand. When a change touches `supabase/upgrade.sql`, run that file in the SQL editor **before** merging. The live code keeps working on the updated database, and the file is safe to run twice. If a column or function is missing, the game says the database needs an update and saves nothing.
 
 If dashboard buttons return `permission denied for table …`, run `supabase/upgrade.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
@@ -166,7 +170,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
+`npm test` needs Node 22.18 or later. It runs every `tests/*.test.mjs` except the races, so a new file is picked up by itself. CI runs lint, typecheck, tests and the build on every pull request.
 
 `npm run test:races` fires parallel requests at the real Server Actions, and checks that boss waits, the drink limit, locked Slack Off actions and impossible training counts hold. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
 

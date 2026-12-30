@@ -3,14 +3,17 @@
 import { takeBathroomBreak } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { useLanguage } from "@/components/language-provider";
+import { formatNumber } from "@/i18n/number";
 import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import { PlayerBadge } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
 import { equippedBonuses } from "@/lib/gear";
 import { formatMs } from "@/lib/format-ms";
-import { BATHROOM_COOLDOWN_MS } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, BATHROOM_HAPPY } from "@/lib/regen";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
+
+const HOUR_MS = 60 * 60 * 1000;
 
 export function AreaDesk({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
@@ -43,8 +46,8 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
               <span className="min-w-0">
                 <span className="block text-sm">{t(`stat.${stat}`)}</span>
                 <span className="digits text-2xl">
-                  {value}
-                  {extra ? <span className="tone-mint"> +{extra}</span> : null}
+                  {formatNumber(value)}
+                  {extra ? <span className="tone-mint"> +{formatNumber(extra)}</span> : null}
                 </span>
               </span>
             </li>
@@ -58,7 +61,7 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
             <span className="sprite-tile">
               <PixelIcon name="stall" size={36} />
             </span>
-            <p>{t("desk.breakHint")}</p>
+            <p>{t("desk.breakHint", { n: BATHROOM_HAPPY, h: BATHROOM_COOLDOWN_MS / HOUR_MS })}</p>
           </div>
           <div className="mt-auto">
             {occupied > 0 ? (
