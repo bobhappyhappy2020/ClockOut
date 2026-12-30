@@ -1,7 +1,7 @@
 import type { Message } from "@/i18n/message";
 import { gameDay } from "@/lib/game-day";
 import { clamp } from "@/lib/regen";
-import type { Item, Profile } from "@/lib/types";
+import type { Item, ItemChange, Profile } from "@/lib/types";
 
 /** The Burnout Ward or HR Detention. */
 export type Lockout = "hospital" | "jail";
@@ -83,7 +83,7 @@ export function escapeItem(items: Item[], lockout: Lockout): Item | undefined {
 
 export type Escape =
   | { refused: Message; over?: boolean }
-  | { message: Message; item?: { id: number; delta: number } };
+  | { message: Message; item?: ItemChange };
 
 /**
  * Ends one lockout with an owned item, or buys and uses one. Changes `profile`

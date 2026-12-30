@@ -6,12 +6,62 @@ import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
 import { formatNumber } from "@/i18n/number";
 import { lockReason } from "@/lib/lock-reason";
+import { DropChance, RarityBadge } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
-import { bossName, jobTitle } from "@/i18n/message";
-import { bossReward, bossWaitMs, isCleared } from "@/lib/bosses";
+import { type MessageKey, bossName, itemName, jobTitle } from "@/i18n/message";
+import { bossReward, bossWaitMs, hasBeaten, trainedPoints } from "@/lib/bosses";
 import { fightCost } from "@/lib/costs";
+import { describeSignature, percent } from "@/lib/fight-rules";
 import { formatMs } from "@/lib/format-ms";
+import type { Boss, GameSnapshot } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
+
+function SignatureNote({ boss }: { boss: Boss }) {
+  const { t, render } = useLanguage();
+  const { signature } = boss;
+  if (!signature) return null;
+  return (
+    <div className="callout">
+      <p className="label">{t("boss.signature", { n: percent(signature.chance) })}</p>
+      <p className="font-semibold">{t(`boss.${boss.floor}.quote` as MessageKey)}</p>
+      <p>
+        {render(describeSignature(signature))}{" "}
+        <span className="muted">
+          {t("boss.type", { type: t(`boss.type.${signature.type ?? "none"}`) })}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+function Drops({ boss, game }: { boss: Boss; game: GameSnapshot }) {
+  const { lang, t } = useLanguage();
+  return (
+    <div>
+      <h3 className="label mb-2">{t("boss.drops")}</h3>
+      <ul className="grid gap-3 text-sm">
+        {game.items.map((item) => {
+          const { rarity } = item;
+          if (item.floor !== boss.floor || !rarity) return null;
+          return (
+            <li key={item.id} className="flex items-center gap-3">
+              <span className="sprite-tile">
+                <PixelIcon name={hasSprite(item.slug) ? item.slug : "shop"} size={36} />
+              </span>
+              <span className="min-w-0">
+                <span className="mb-1 block font-semibold">{itemName(lang, item)}</span>
+                <RarityBadge rarity={rarity} />{" "}
+                <span className="muted">
+                  <DropChance item={{ ...item, rarity }} profile={game.profile} />
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
 
 export function AreaBoss({ game }: { game: LiveSnapshot }) {
   const { lang, t } = useLanguage();
@@ -23,7 +73,7 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
       {bosses.map((boss) => {
         const cost = fightCost(boss.floor);
         const lockedFloor = boss.floor > profile.floor_unlocked;
-        const cleared = isCleared(profile, boss);
+        const cleared = hasBeaten(profile, boss.floor);
         const reward = bossReward(profile, boss);
         const wait = bossWaitMs(profile, boss.floor, game.now);
         const name = bossName(lang, boss);
@@ -78,6 +128,18 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
                 </div>
               ))}
             </dl>
+            {cleared ? null : (
+              <p className="text-sm">
+                {t("boss.suggested", {
+                  level: boss.suggested_level,
+                  training: boss.suggested_training,
+                  have: profile.level,
+                  points: trainedPoints(profile),
+                })}
+              </p>
+            )}
+            <SignatureNote boss={boss} />
+            <Drops boss={boss} game={game} />
             <div className="chips">
               <span className="chip chip-blue">
                 <PixelIcon name="coffee" size={18} />

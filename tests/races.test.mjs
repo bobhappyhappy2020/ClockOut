@@ -3,20 +3,22 @@
  * saved. Needs a local Supabase stack and `next start`; see README.md.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import { CRIMES } from "../src/lib/crimes.ts";
+import { BOSSES, GEAR, ITEMS } from "./catalog.mjs";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const DB = process.env.DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
-for (const url of [APP, API]) {
+for (const url of [APP, API, DB]) {
   if (!["localhost", "127.0.0.1"].includes(URL.parse(url)?.hostname)) {
     throw new Error(`These tests write data and only run locally, not against "${url}".`);
   }
@@ -73,6 +75,7 @@ async function saved(player) {
   return {
     profile,
     items: Object.fromEntries(rows.map((row) => [row.item_id, row.quantity])),
+    dropped: Object.fromEntries(rows.map((row) => [row.item_id, row.dropped])),
     logs: logs.length,
   };
 }
@@ -816,7 +819,201 @@ describe("players from before the XP curve changed", { concurrency: false }, () 
   });
 });
 
+describe("gear", { concurrency: false }, () => {
+  const strong = { strength: 900, defense: 900, speed: 900, dexterity: 900 };
+  const rested = { energy: 900, energy_max: 900 };
+  /** One win away from being certain, for every piece. */
+  const due = Object.fromEntries(GEAR.map((item) => [item.id, 99]));
+  const none = Object.fromEntries(GEAR.map((item) => [item.id, 0]));
+  const one = (ids) => Object.fromEntries(ids.map((id) => [id, 1]));
+  const beaten = (floor) => Object.fromEntries(BOSSES.slice(0, floor).map((boss) => [boss.floor, 1]));
+  const OLD = ITEMS.filter((item) => item.replaced_by);
+
+  test("20 parallel fights drop a piece once and count one win", async () => {
+    const ids = GEAR.filter((item) => item.floor === 1).map((item) => item.id);
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ ...strong, ...rested, drop_misses: due });
+      const start = await saved(player);
+      const results = await times(20, () => act(player, "fightBoss", 1));
+      const end = await saved(player);
+      assert.equal(results.filter((result) => result.ok).length, 1);
+      assert.deepEqual(end.items, one(ids));
+      assert.deepEqual(end.dropped, one(ids));
+      assert.deepEqual(end.profile.boss_wins, { 1: 1 });
+      assert.deepEqual(end.profile.drop_misses, { ...due, ...Object.fromEntries(ids.map((id) => [id, 0])) });
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("different bosses beaten together each keep their drops, wins and count", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ ...strong, ...rested, floor_unlocked: 5, drop_misses: due });
+      const start = await saved(player);
+      const results = await Promise.all([
+        ...BOSSES.map(({ floor }) => act(player, "fightBoss", floor)),
+        act(player, "trainStat", "strength", 1),
+      ]);
+      const end = await saved(player);
+      for (const { ok, message } of results) assert.ok(ok, message.key);
+      assert.deepEqual(end.dropped, one(GEAR.map((item) => item.id)));
+      assert.deepEqual(end.items, end.dropped);
+      assert.deepEqual(end.profile.drop_misses, none);
+      assert.deepEqual(end.profile.boss_wins, beaten(5));
+      assertNothingLost(start, end, results);
+      const told = results.flatMap(({ message }) => message.more ?? []);
+      assert.equal(told.filter(({ key }) => key === "log.drop.new").length, GEAR.length);
+    }
+  });
+
+  test("a win without a drop is counted, and a loss is not", async () => {
+    const winner = await newPlayer({ ...strong, ...rested });
+    const won = await act(winner, "fightBoss", 1);
+    const { profile, items } = await saved(winner);
+    for (const { id } of GEAR.filter((item) => item.floor === 1)) {
+      assert.equal(profile.drop_misses[id], items[id] ? 0 : 1);
+    }
+    assert.equal(won.success, true);
+
+    const loser = await newPlayer({ floor_unlocked: 5, drop_misses: due });
+    const start = await saved(loser);
+    const lost = await act(loser, "fightBoss", 5);
+    const end = await saved(loser);
+    assert.equal(lost.success, false);
+    assert.deepEqual(end.items, {});
+    assert.deepEqual([end.profile.drop_misses, end.profile.boss_wins], [due, {}]);
+    assertNothingLost(start, end, [lost]);
+  });
+
+  test("bought and dropped copies are told apart", async () => {
+    const player = await newPlayer({ ...strong, ...rested, cash: 1000, drop_misses: due });
+    await act(player, "buyItem", STAPLER);
+    const result = await act(player, "fightBoss", 1);
+    const end = await saved(player);
+    assert.deepEqual([end.items[STAPLER], end.dropped[STAPLER]], [2, 1]);
+    assert.equal(result.message.more.filter(({ key }) => key === "log.drop.spare").length, 1);
+    assert.equal((await act(player, "buyItem", STAPLER)).message.key, "err.owned");
+  });
+
+  test("gear cannot be bought or worn before its floor is beaten", async () => {
+    for (const item of GEAR.filter(({ floor }) => floor > 1)) {
+      const player = await newPlayer({
+        ...atLevel(60),
+        cash: 99999,
+        floor_unlocked: item.floor,
+        boss_wins: beaten(item.floor - 1),
+      });
+      const row = { user_id: player.id, item_id: item.id, quantity: 1 };
+      let start = await saved(player);
+      const claim = { boss_wins: { [item.floor]: 1 }, floor: 1 };
+      const refused = await act(player, "buyItem", item.id, claim);
+      assert.equal(refused.message.key, "err.gearFloor");
+      assert.equal(refused.message.params.floor, item.floor);
+      assert.deepEqual(await saved(player), start);
+
+      check(await admin.from("player_inventory").insert(row));
+      start = await saved(player);
+      assert.equal((await act(player, "equipItem", item.id, claim)).message.key, "err.gearFloor");
+      assert.deepEqual(await saved(player), start);
+
+      check(await admin.from("player_inventory").delete().eq("user_id", player.id));
+      check(await admin.from("profiles").update({ boss_wins: beaten(item.floor) }).eq("id", player.id));
+      assert.equal((await act(player, "buyItem", item.id)).ok, true, item.slug);
+      assert.equal((await act(player, "equipItem", item.id)).ok, true, item.slug);
+      const end = await saved(player);
+      assert.equal(end.profile.cash, 99999 - item.price);
+      assert.equal(end.profile[`equipped_${item.kind}_id`], item.id);
+      assert.equal(end.dropped[item.id], 0);
+    }
+  });
+
+  test("old gear is not sold, still works, and is replaced once by the next win", async () => {
+    for (const old of OLD) {
+      const next = GEAR.find((item) => item.id === old.replaced_by);
+      const slot = `equipped_${old.kind}_id`;
+      const player = await newPlayer({ ...strong, ...rested, cash: 9999, floor_unlocked: next.floor });
+      assert.equal((await act(player, "buyItem", old.id)).message.key, "err.itemMissing");
+      const row = { user_id: player.id, item_id: old.id, quantity: 1 };
+      check(await admin.from("player_inventory").insert(row));
+      assert.equal((await act(player, "equipItem", old.id)).ok, true);
+
+      const results = await times(10, () => act(player, "fightBoss", next.floor));
+      const [won] = results.filter((result) => result.ok);
+      const end = await saved(player);
+      assert.equal(won.message.more.filter(({ key }) => key === "log.gear.replaced").length, 1);
+      assert.equal(end.items[old.id], 0);
+      assert.equal(end.items[next.id], 1 + end.dropped[next.id]);
+      assert.equal(end.profile[slot], next.id);
+    }
+  });
+
+  test("upgrade.sql moves the gear and wins of existing players once", async () => {
+    const [keyboard, headphones] = OLD;
+    const title = BOSSES.at(-1).job_title;
+    const owns = async (player, rows) =>
+      check(
+        await admin
+          .from("player_inventory")
+          .insert(rows.map(([item_id, quantity]) => ({ user_id: player.id, item_id, quantity }))),
+      );
+    const worn = { equipped_weapon_id: keyboard.id, equipped_armor_id: headphones.id };
+    const both = [[keyboard.id, 1], [headphones.id, 1], [STAPLER, 1]];
+
+    const early = await newPlayer({ floor_unlocked: 4, ...worn });
+    const later = await newPlayer({ floor_unlocked: 5, ...worn });
+    const legend = await newPlayer({ floor_unlocked: 5, job_title: title, ...worn });
+    const starter = await newPlayer({ equipped_weapon_id: STAPLER });
+    const counted = await newPlayer({ floor_unlocked: 3, boss_wins: { 1: 7, 2: 4 } });
+    for (const player of [early, later, legend]) await owns(player, both);
+    await owns(starter, [[STAPLER, 1]]);
+
+    const file = new URL("../supabase/upgrade.sql", import.meta.url).pathname;
+    const upgrade = () =>
+      execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
+    upgrade();
+
+    const slots = ({ profile }) => [profile.equipped_weapon_id, profile.equipped_armor_id];
+    const all = [early, later, legend, starter, counted];
+    const after = await Promise.all(all.map(saved));
+    const [first, second, third, fourth, fifth] = after;
+    assert.deepEqual(slots(first), [keyboard.id, headphones.id]);
+    assert.deepEqual(first.items, Object.fromEntries(both));
+    assert.deepEqual(first.profile.boss_wins, beaten(3));
+
+    assert.deepEqual(slots(second), [keyboard.replaced_by, headphones.id]);
+    assert.deepEqual(second.items, {
+      [STAPLER]: 1,
+      [keyboard.id]: 0,
+      [keyboard.replaced_by]: 1,
+      [headphones.id]: 1,
+    });
+    assert.deepEqual(second.profile.boss_wins, beaten(4));
+
+    assert.deepEqual(slots(third), [keyboard.replaced_by, headphones.replaced_by]);
+    assert.equal(third.items[headphones.replaced_by], 1);
+    assert.equal(third.items[headphones.id], 0);
+    assert.deepEqual(third.profile.boss_wins, beaten(5));
+
+    assert.deepEqual([slots(fourth), fourth.items], [[STAPLER, null], { [STAPLER]: 1 }]);
+    assert.deepEqual(fourth.profile.boss_wins, {});
+    assert.deepEqual(fifth.profile.boss_wins, { 1: 7, 2: 4 });
+
+    upgrade();
+    assert.deepEqual(await Promise.all(all.map(saved)), after);
+  });
+});
+
 describe("saving", () => {
+  const save = (client, player, changes = {}) =>
+    client.rpc("commit_action", {
+      p_user: player.id,
+      p_version: 1,
+      p_profile: { cash: 999999 },
+      p_items: [{ item: COFFEE, delta: 1, dropped: 0 }],
+      p_kind: "test",
+      p_message: "test",
+      ...changes,
+    });
+  /** What the server from before gear drops sends. */
   const commit = (client, player, changes = {}) =>
     client.rpc("commit_action", {
       p_user: player.id,
@@ -833,7 +1030,10 @@ describe("saving", () => {
     const player = await newPlayer();
     const start = await saved(player);
     for (const client of [player.client, createClient(API, ANON_KEY, { auth })]) {
-      const { error } = await commit(client, player);
+      for (const run of [save, commit]) {
+        assert.equal((await run(client, player)).error?.code, "42501");
+      }
+      const { error } = await client.rpc("record_beaten_floors", { p_user: player.id });
       assert.equal(error?.code, "42501");
     }
     assert.deepEqual(await saved(player), start);
@@ -852,6 +1052,54 @@ describe("saving", () => {
       assert.ok(error, `${JSON.stringify(broken)} should fail`);
       assert.deepEqual(await saved(player), start);
     }
+  });
+
+  test("several items are saved together or not at all", async () => {
+    const player = await newPlayer({ cash: 5 });
+    const start = await saved(player);
+    const good = { item: COFFEE, delta: 2, dropped: 1 };
+    for (const broken of [
+      { item: BUBBLE_TEA, delta: -1 },
+      { item: 424242, delta: 1 },
+      { item: PILL, delta: 1, dropped: 2 },
+      { item: COFFEE, delta: -3 },
+    ]) {
+      const { error } = await save(admin, player, { p_items: [good, broken] });
+      assert.ok(error, `${JSON.stringify(broken)} should fail`);
+      assert.deepEqual(await saved(player), start);
+    }
+    const p_items = [good, { item: BUBBLE_TEA, delta: 1 }, { item: COFFEE, delta: -1 }];
+    assert.equal(check(await save(admin, player, { p_items, p_version: 0 })), false);
+    assert.deepEqual(await saved(player), start);
+    const p_profile = { xp_curve: 2 };
+    assert.equal(check(await save(admin, player, { p_items, p_profile })), true);
+    const end = await saved(player);
+    assert.deepEqual(end.items, { [COFFEE]: 1, [BUBBLE_TEA]: 1 });
+    assert.deepEqual(end.dropped, { [COFFEE]: 1, [BUBBLE_TEA]: 0 });
+    assert.equal(end.logs, 1);
+  });
+
+  test("the server from before gear drops still saves, and its wins are counted", async () => {
+    const player = await newPlayer({ xp_curve: 2, boss_wins: { 1: 3 }, drop_misses: { 7: 2 }, floor_unlocked: 2 });
+    const nothing = { p_item: null, p_delta: 0 };
+    const send = async (changes) =>
+      commit(admin, player, { p_version: (await saved(player)).profile.version, ...changes });
+
+    // It beats Floor 2, and knows neither column.
+    const p_profile = { xp_curve: 2, floor_unlocked: 3, cash: 9000 };
+    assert.equal(check(await send({ ...nothing, p_profile })), true);
+    const { profile } = await saved(player);
+    assert.deepEqual([profile.boss_wins, profile.drop_misses], [{ 1: 3, 2: 1 }, { 7: 2 }]);
+
+    const start = await saved(player);
+    const [locked] = GEAR.filter((item) => item.floor === 3);
+    const { error } = await send({ p_profile: { xp_curve: 2 }, p_item: locked.id });
+    assert.match(error.message, /Beat the floor/);
+    assert.deepEqual(await saved(player), start);
+
+    const [open] = GEAR.filter((item) => item.floor === 2);
+    assert.equal(check(await send({ p_profile: { xp_curve: 2 }, p_item: open.id })), true);
+    assert.deepEqual((await saved(player)).items, { [open.id]: 1 });
   });
 
   test("an out of date version saves nothing", async () => {

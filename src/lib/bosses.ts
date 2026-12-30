@@ -1,17 +1,25 @@
-import { oneLanguage } from "@/i18n/message";
 import type { Boss, Profile } from "@/lib/types";
 
 const MINUTE = 60 * 1000;
 
-export function isCleared(profile: Profile, boss: Boss): boolean {
-  if (boss.floor < profile.floor_unlocked) return true;
-  // The top floor has no next floor to unlock; its title is the trophy.
-  return oneLanguage("en", boss.job_title) === oneLanguage("en", profile.job_title);
+const STARTING_STATS = 40;
+
+/** Every point trained so far, across the four stats. */
+export function trainedPoints({ strength, defense, speed, dexterity }: Profile): number {
+  return strength + defense + speed + dexterity - STARTING_STATS;
+}
+
+export function hasBeaten(profile: Profile, floor: number): boolean {
+  return (profile.boss_wins[floor] ?? 0) > 0;
+}
+
+export function recordWin(profile: Profile, floor: number): void {
+  profile.boss_wins = { ...profile.boss_wins, [floor]: (profile.boss_wins[floor] ?? 0) + 1 };
 }
 
 /** What the next win on this boss pays. Only the first one pays in full. */
 export function bossReward(profile: Profile, boss: Boss): { cash: number; xp: number } {
-  return isCleared(profile, boss)
+  return hasBeaten(profile, boss.floor)
     ? { cash: boss.repeat_cash_reward, xp: boss.repeat_xp_reward }
     : { cash: boss.cash_reward, xp: boss.xp_reward };
 }

@@ -67,7 +67,7 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - `service_role` bypasses RLS but still needs explicit table grants in `schema.sql`.
 - `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code. Use the `service_role` secret, not the anon key.
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation. Page loads only display it; actions save it.
-- Every action saves through the `commit_action` database function: profile, item and memo together, or nothing. It refuses if the player changed since they were loaded (`profiles.version`), and the action starts again from the fresh row. Only `service_role` can execute it.
+- Every action saves through the `commit_action` database function: profile, any number of item changes and memo together, or nothing. It refuses if the player changed since they were loaded (`profiles.version`), and the action starts again from the fresh row. Only `service_role` can execute it.
 - Leaving the Burnout Ward or HR Detention is one action, `escapeLockout`: it uses an owned Fake MC or Efficient Pill, or buys and uses one in the same save. The button sends the end time of the lockout it was shown for, so a late click is refused instead of paying for a lockout that is already over.
 - To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly.
 
@@ -97,6 +97,30 @@ All of them are checked on the server and saved by the action that uses them up,
 - **Bosses:** after a fight, won or lost, that boss is away for `bosses.wait_minutes`. The first win pays `cash_reward` and `xp_reward`; later wins pay the `repeat_` ones. All of it is data, in `schema.sql`.
 - **Drinks:** anything with `energy_delta` counts towards 5 a day, and the count resets with the [game day](#game-day). The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
 
+## Bosses, gear and drops
+
+A boss is one row in `bosses` and a piece of gear is one row in `items`. Their numbers live there and nowhere else, and the shop, the boss cards and the fight all read them.
+
+- **Signature attacks:** `bosses.signature` says what a boss may do instead of a normal hit, and `items.effects` what a piece does besides its stats. The keys are the `Signature` and `GearEffects` types in `src/lib/types.ts`. `src/lib/fight-rules.ts` holds the rules they share (such as x1.5 for a critical hit) and writes the sentences players read, so the text always shows the real numbers.
+- **Drops:** every win on a floor rolls once for each piece with that `floor`. The chance and the guarantee depend on the rarity: `DROP_RATES` in `src/lib/gear.ts`. `profiles.drop_misses` counts wins without a piece, by item id.
+- **Beating a floor:** `profiles.boss_wins` counts wins by floor. Gear above Floor 1 can only be bought or worn after its floor is beaten; the server checks it.
+- **Copies:** `player_inventory.dropped` is how many copies came from bosses. The others were bought.
+- **Old gear:** `items.sold = false` takes a piece out of the shop. With `replaced_by`, owners get the new piece when they next win on its floor.
+
+To add a boss or any item:
+
+1. Add the same row to `schema.sql` (new databases) and `upgrade.sql` (the live one).
+2. Add its text to `src/i18n/translations.ts` in both languages: `boss.N.name` and `boss.N.quote`, or `item.<slug>.name` and `item.<slug>.blurb`. The names must match the row.
+3. Add a sprite called `boss-N` or `<slug>` to `src/components/pixel-sprites.ts`.
+
+`tests/catalog.test.mjs` fails if any of these is missing or if the two SQL files disagree, including on `commit_action` and the other functions they share.
+
+To rename a boss, or give its floor to another one, keep the old name in the dictionary under a key of its own, like `boss.floor-5-ceo.name`. Memos save the English name, so an old win keeps naming the boss that was really beaten.
+
+`tests/gear.test.mjs` compares fights with `tests/fixtures/fights.json`, the results the balance was worked out with, so it also fails when a number changes. After changing the balance on purpose, update that file too. `resolveFight` takes its dice as an argument, so a test can roll any number it wants.
+
+`src/lib/fight-replay.ts` keeps every replay under about 8 seconds, however many turns and signature attacks a fight has.
+
 ## Slack Off
 
 The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers that unlock by level. The page and the server share that file, but only the server decides: it checks the level and makes every roll. Each action needs `name`, `blurb`, `success`, `fail` and `caught` text in both languages, and a sprite with the same id. When you remove an action, keep its name in the dictionary so old memos stay readable.
@@ -118,7 +142,7 @@ The interface shows one language at a time: English by default, Simplified Chine
 - All text lives in `src/i18n/translations.ts`. A key missing from `zh` fails the type check.
 - Server Actions return a translation key plus params, never a finished sentence.
 - `action_logs.message` stores that same key and params as JSON in the existing text column, so old memos follow the language. Plain-text memos from earlier versions are still read by `src/i18n/legacy-log.ts`.
-- To add an item or boss, add its row to `schema.sql` and its names to the dictionary. Without a dictionary entry the `name` / `name_zh` columns are used.
+- To add an item or boss, see [Bosses, gear and drops](#bosses-gear-and-drops). Without a dictionary entry the `name` / `name_zh` columns are used.
 
 ## Vercel
 

@@ -23,12 +23,17 @@ create table if not exists public.items (
   def_bonus integer not null default 0,
   spd_bonus integer not null default 0,
   dex_bonus integer not null default 0,
-  min_level integer not null default 1
+  min_level integer not null default 1,
+  floor integer,
+  rarity text,
+  effects jsonb not null default '{}',
+  sold boolean not null default true,
+  replaced_by integer references public.items (id)
 );
 
 create table if not exists public.bosses (
   id integer primary key,
-  floor integer not null unique check (floor between 1 and 5),
+  floor integer not null unique check (floor >= 1),
   name text not null,
   name_zh text not null,
   hp integer not null,
@@ -41,7 +46,10 @@ create table if not exists public.bosses (
   job_title text not null,
   repeat_cash_reward integer not null default 0,
   repeat_xp_reward integer not null default 0,
-  wait_minutes integer not null default 0
+  wait_minutes integer not null default 0,
+  suggested_level integer not null default 1,
+  suggested_training integer not null default 0,
+  signature jsonb
 );
 
 create table if not exists public.profiles (
@@ -63,7 +71,7 @@ create table if not exists public.profiles (
   speed integer not null default 10 check (speed >= 1),
   dexterity integer not null default 10 check (dexterity >= 1),
   job_title text not null default 'Intern 实习生',
-  floor_unlocked integer not null default 1 check (floor_unlocked between 1 and 5),
+  floor_unlocked integer not null default 1 check (floor_unlocked >= 1),
   equipped_weapon_id integer references public.items (id),
   equipped_armor_id integer references public.items (id),
   energy_updated_at timestamptz not null default now(),
@@ -78,7 +86,9 @@ create table if not exists public.profiles (
   xp_curve smallint not null default 1,
   boss_ready_at jsonb not null default '{}',
   drinks_today integer not null default 0,
-  drinks_day date
+  drinks_day date,
+  boss_wins jsonb not null default '{}',
+  drop_misses jsonb not null default '{}'
 );
 
 -- `create table if not exists` skips columns on a database that already has the table.
@@ -88,21 +98,38 @@ alter table public.profiles
   add column if not exists xp_curve smallint not null default 1,
   add column if not exists boss_ready_at jsonb not null default '{}',
   add column if not exists drinks_today integer not null default 0,
-  add column if not exists drinks_day date;
+  add column if not exists drinks_day date,
+  add column if not exists boss_wins jsonb not null default '{}',
+  add column if not exists drop_misses jsonb not null default '{}';
 
 alter table public.profiles alter column xp type bigint;
 
 alter table public.bosses
   add column if not exists repeat_cash_reward integer not null default 0,
   add column if not exists repeat_xp_reward integer not null default 0,
-  add column if not exists wait_minutes integer not null default 0;
+  add column if not exists wait_minutes integer not null default 0,
+  add column if not exists suggested_level integer not null default 1,
+  add column if not exists suggested_training integer not null default 0,
+  add column if not exists signature jsonb;
+
+alter table public.items
+  add column if not exists floor integer,
+  add column if not exists rarity text,
+  add column if not exists effects jsonb not null default '{}',
+  add column if not exists sold boolean not null default true,
+  add column if not exists replaced_by integer references public.items (id);
 
 create table if not exists public.player_inventory (
   user_id uuid not null references public.profiles (id) on delete cascade,
   item_id integer not null references public.items (id),
   quantity integer not null default 0 check (quantity >= 0),
+  dropped integer not null default 0 check (dropped between 0 and quantity),
   primary key (user_id, item_id)
 );
+
+alter table public.player_inventory
+  add column if not exists dropped integer not null default 0
+    check (dropped between 0 and quantity);
 
 create table if not exists public.action_logs (
   id bigint generated always as identity primary key,
@@ -162,16 +189,17 @@ create trigger on_profile_update
   before update on public.profiles
   for each row execute function public.bump_profile_version();
 
--- Saves one finished action: the profile, the item it added or used, and the
+-- Saves one finished action: the profile, every item it added or used, and the
 -- memo. All of it is saved or none of it is. Returns false, saving nothing,
 -- when the player changed after p_version was read. The caller then starts the
 -- action again from the fresh row.
+-- p_items: [{"item": 11, "delta": 1, "dropped": 1}, ...]. `dropped` is how many of
+-- the added copies came from a boss.
 create or replace function public.commit_action(
   p_user uuid,
   p_version bigint,
   p_profile jsonb,
-  p_item integer,
-  p_delta integer,
+  p_items jsonb,
   p_kind text,
   p_message text
 )
@@ -182,6 +210,7 @@ set search_path = ''
 as $$
 declare
   n public.profiles;
+  change record;
 begin
   select * into n
   from public.profiles
@@ -230,22 +259,31 @@ begin
     boss_ready_at = n.boss_ready_at,
     drinks_today = n.drinks_today,
     drinks_day = n.drinks_day,
+    boss_wins = n.boss_wins,
+    drop_misses = n.drop_misses,
     updated_at = now()
   where id = p_user;
 
-  if p_delta > 0 then
-    insert into public.player_inventory as i (user_id, item_id, quantity)
-    values (p_user, p_item, p_delta)
-    on conflict (user_id, item_id)
-      do update set quantity = i.quantity + excluded.quantity;
-  elsif p_delta < 0 then
-    update public.player_inventory
-    set quantity = quantity + p_delta
-    where user_id = p_user and item_id = p_item and quantity >= -p_delta;
-    if not found then
-      raise exception 'Player does not have item %.', p_item;
+  for change in
+    select x.item, x.delta, coalesce(x.dropped, 0) as dropped
+    from jsonb_to_recordset(p_items) as x (item integer, delta integer, dropped integer)
+  loop
+    if change.delta > 0 then
+      insert into public.player_inventory as i (user_id, item_id, quantity, dropped)
+      values (p_user, change.item, change.delta, change.dropped)
+      on conflict (user_id, item_id) do update set
+        quantity = i.quantity + excluded.quantity,
+        dropped = i.dropped + excluded.dropped;
+    else
+      update public.player_inventory set
+        quantity = quantity + change.delta,
+        dropped = least(dropped, quantity + change.delta)
+      where user_id = p_user and item_id = change.item and quantity >= -change.delta;
+      if not found then
+        raise exception 'Player does not have item %.', change.item;
+      end if;
     end if;
-  end if;
+  end loop;
 
   insert into public.action_logs (user_id, kind, message)
   values (p_user, p_kind, p_message);
@@ -254,12 +292,85 @@ begin
 end;
 $$;
 
+-- Counts one win for every floor the player is known to have beaten but has no
+-- wins on record for. null means every player.
+create or replace function public.record_beaten_floors(p_user uuid)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  update public.profiles as p
+  set boss_wins = p.boss_wins || missing.wins
+  from (
+    select q.id, jsonb_object_agg(f.floor, 1) as wins
+    from public.profiles as q
+    cross join public.bosses as f
+    where (p_user is null or q.id = p_user)
+      and coalesce((q.boss_wins ->> f.floor::text)::integer, 0) = 0
+      and (
+        f.floor < q.floor_unlocked
+        -- The top floor has no next floor to unlock. Its title is the proof.
+        or q.job_title = f.job_title
+      )
+    group by q.id
+  ) as missing
+  where p.id = missing.id;
+$$;
+
+-- For servers from before gear drops: one item per action, and no idea of wins
+-- or of gear that belongs to a floor. Both are taken care of here.
+create or replace function public.commit_action(
+  p_user uuid,
+  p_version bigint,
+  p_profile jsonb,
+  p_item integer,
+  p_delta integer,
+  p_kind text,
+  p_message text
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  items jsonb := '[]';
+begin
+  if p_delta <> 0 then
+    items := jsonb_build_array(jsonb_build_object('item', p_item, 'delta', p_delta));
+  end if;
+
+  if p_delta > 0 and exists (
+    select 1
+    from public.items as i
+    join public.profiles as p on p.id = p_user
+    where i.id = p_item and i.floor > 1 and i.floor >= p.floor_unlocked
+  ) then
+    raise exception 'Beat the floor this gear belongs to first.';
+  end if;
+
+  if not public.commit_action(p_user, p_version, p_profile, items, p_kind, p_message) then
+    return false;
+  end if;
+
+  perform public.record_beaten_floors(p_user);
+  return true;
+end;
+$$;
+
 -- Only the server may save. A player who could call this could set their own cash.
+revoke execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text)
+  from public, anon, authenticated;
 revoke execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   from public, anon, authenticated;
+revoke execute on function public.record_beaten_floors(uuid) from public, anon, authenticated;
 revoke execute on function public.bump_profile_version() from public, anon, authenticated;
+grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text)
+  to service_role;
 grant execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   to service_role;
+grant execute on function public.record_beaten_floors(uuid) to service_role;
 
 -- Row Level Security: clients may read their own rows and public catalogs.
 -- They cannot write cash, bars, inventory, or logs. Mutations use the
@@ -346,27 +457,58 @@ insert into public.items (
   (6, 'efficient-pill', 'Efficient Pill', '高效药', 'consumable', 150,
    'Suddenly you look extremely productive. Escape HR Detention / PIP.',
    0, 0, 0, false, true, 0, 0, 0, 0, 1),
-  (7, 'stapler', 'Office Stapler', '订书机', 'weapon', 50,
-   'Starter weapon. Surprisingly persuasive in a performance review.',
-   0, 0, 0, false, false, 2, 0, 0, 1, 1),
   (8, 'mechanical-keyboard', 'Mechanical Keyboard', '机械键盘', 'weapon', 400,
    'Clack damage. The whole floor hears your combo.',
    0, 0, 0, false, false, 8, 0, 2, 2, 2),
-  (9, 'company-lanyard', 'Company Lanyard', '工牌挂绳', 'armor', 40,
-   'Starter armor. It does not stop emails, but it feels official.',
-   0, 0, 0, false, false, 0, 2, 0, 0, 1),
   (10, 'noise-canceling-headphones', 'Noise-Canceling Headphones', '降噪耳机', 'armor', 350,
    'Blocks open-office damage and the CEO''s "quick sync".',
    0, 0, 0, false, false, 0, 7, 1, 0, 2)
 on conflict (id) do nothing;
 
+-- Gear: `floor` drops it, and has to be beaten to buy or wear it.
+insert into public.items (
+  id, slug, name, name_zh, kind, price, description,
+  str_bonus, def_bonus, spd_bonus, dex_bonus, floor, rarity, effects
+) values
+  (7, 'broken-stapler', 'Broken Stapler', '坏掉的订书机', 'weapon', 50,
+   'Jams at the worst moment. Sometimes a rusty staple finds an eye.', 6, 0, 0, 1, 1, 'common', '{"jam": 0.15, "crit": 0.1}'),
+  (9, 'hoodie', 'Oversized Company Hoodie', '宽大卫衣', 'armor', 40,
+   'Hides your snacks and your tears.', 0, 6, 0, 0, 1, 'common', '{}'),
+  (11, 'sticky-note', 'Passive-Aggressive Sticky Note', '阴阳怪气便利贴', 'weapon', 200,
+   'Friendly reminder :)', 8, 0, 0, 2, 2, 'common', '{"bleed": 0.015}'),
+  (12, 'steel-bottle', '1.5L Steel Water Bottle (Stanley Cup)', '物理超度保温杯', 'weapon', 700,
+   'Bonk the boss, then hydrate.', 16, 0, 0, 0, 3, 'uncommon', '{"heal": 0.02}'),
+  (13, 'blue-switch', 'Heavy Mechanical Keyboard (Blue Switch)', '青轴机械键盘', 'weapon', 2000,
+   'Blue switches. The noise hits your coworkers too.', 26, 0, 0, 6, 4, 'uncommon', '{"splash": 0.05}'),
+  (14, 'cc-ceo', 'The "CC: CEO" Email', '抄送大老板', 'weapon', 6000,
+   'Just keeping everyone in the loop.', 45, 0, 0, 15, 5, 'rare', '{"crit": 0.05, "crit_low": 0.3}'),
+  (15, 'blue-light-glasses', 'Blue-Light Glasses', '防蓝光平光镜', 'armor', 180,
+   'Zero prescription. You look smart while you daydream.', 0, 7, 0, 5, 2, 'common', '{}'),
+  (16, 'in-a-meeting', 'Fake "In a Meeting" Status', '假装会议中', 'armor', 650,
+   'You have been in this meeting since Tuesday.', 0, 14, 6, 0, 3, 'uncommon', '{"dodge": 0.04}'),
+  (17, 'excel-sheet', 'The "Always-Open Excel Sheet"', '常驻Excel伪装盾', 'armor', 1900,
+   'Instant camouflage when footsteps come closer.', 0, 26, 8, 0, 4, 'uncommon', '{"camo": 0.4}'),
+  (18, 'anc-max', 'Noise-Canceling Headphones (ANC MAX)', '降噪耳机 ANC MAX', 'armor', 5500,
+   'You cannot hear the quick question. Or the gossip.', 0, 40, 10, 0, 5, 'rare', '{"block": ["call", "gossip"]}')
+on conflict (id) do nothing;
+
+-- Only for players who had these before gear came in tiers. See upgrade.sql.
+update public.items set sold = false, replaced_by = 13 where id = 8;
+update public.items set sold = false, replaced_by = 18 where id = 10;
+
 insert into public.bosses (
   id, floor, name, name_zh, hp, strength, defense, speed, dexterity,
-  cash_reward, xp_reward, job_title, repeat_cash_reward, repeat_xp_reward, wait_minutes
+  cash_reward, xp_reward, job_title, repeat_cash_reward, repeat_xp_reward, wait_minutes,
+  suggested_level, suggested_training, signature
 ) values
-  (1, 1, 'Floor 1 Senior', '一楼前辈', 42, 12, 8, 10, 9, 90, 45, 'Associate 专员', 30, 15, 60),
-  (2, 2, 'Floor 2 Manager', '二楼经理', 80, 20, 16, 14, 14, 160, 80, 'Senior Associate 高级专员', 50, 25, 90),
-  (3, 3, 'Floor 3 Director', '三楼总监', 180, 45, 40, 30, 30, 260, 130, 'Supervisor 主管', 90, 45, 120),
-  (4, 4, 'Floor 4 VP', '四楼副总裁', 450, 100, 90, 60, 60, 400, 200, 'Manager 经理', 130, 65, 150),
-  (5, 5, 'Floor 5 CEO', '五楼总裁', 1000, 190, 170, 110, 110, 700, 350, 'Clock-Out Legend 准点下班传说', 230, 115, 180)
+  (1, 1, 'The Micro-managing Senior', '老油条前辈', 42, 12, 8, 10, 9, 90, 45, 'Associate 专员', 30, 15, 60,
+   1, 0, '{"chance": 0.2, "type": "call", "damage": 0.05, "lose_turn": 1}'),
+  (2, 2, 'The Blame-Shifting Team Lead', '甩锅组长', 80, 20, 16, 14, 14, 160, 80, 'Senior Associate 高级专员', 50, 25, 90,
+   2, 20, '{"chance": 0.2, "type": "gossip", "damage": 0.05, "bounce": true}'),
+  (3, 3, 'The "Family" HR Gatekeeper', '画饼HR', 180, 45, 40, 30, 30, 260, 130, 'Supervisor 主管', 90, 45, 120,
+   4, 115, '{"chance": 0.2, "type": "gossip", "damage": 0.1, "lose_turn": 0.5}'),
+  (4, 4, 'The PowerPoint Architect', 'PPT部门主管', 450, 100, 90, 60, 60, 400, 200, 'Manager 经理', 130, 65, 150,
+   7, 330, '{"chance": 0.2, "type": "after-hours", "damage": 0.05, "hits": {"count": 4, "chance": 0.75}}'),
+  (5, 5, 'Floor 5 CEO', '五楼总裁', 1000, 190, 170, 110, 110, 700, 350, 'Clock-Out Legend 准点下班传说', 230, 115, 180,
+   13, 840, '{"chance": 0.2, "type": null, "damage": 0.06, "weaken": 3, "happy": 10}')
 on conflict (id) do nothing;

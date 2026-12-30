@@ -173,7 +173,6 @@
   .tone-blue {
     color: var(--blue-light);
   }
-
   /* -------------------------------------------------------------- surfaces */
 
   /* Four offset shadows leave the corner pixels empty, which draws a stepped
@@ -490,15 +489,23 @@
     --tone: var(--blue-light);
   }
 
-  .feedback {
+  .feedback,
+  .callout {
     --tone: var(--mint);
-    margin-top: 0.4rem;
     border-radius: 4px;
     border-left: 6px solid var(--tone);
     background: var(--bg-deep);
     padding: 0.55rem 0.75rem;
     font-size: 0.875rem;
     line-height: 1.45;
+  }
+
+  .callout {
+    --tone: var(--pink);
+  }
+
+  .feedback {
+    margin-top: 0.4rem;
     animation: settle-in 180ms steps(4);
   }
 
@@ -546,7 +553,7 @@
 
   .bar-label {
     display: flex;
-    align-items: baseline;
+    align-items: last baseline;
     justify-content: space-between;
     gap: 0.5rem;
     margin-bottom: 2px;
@@ -652,7 +659,6 @@
     background: var(--blue-face);
     color: var(--bg-deep);
   }
-
   /* ------------------------------------------------------------------- hud */
 
   .shell {
@@ -843,6 +849,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+    container: card / inline-size;
   }
 
   .action-card > header {
@@ -874,6 +881,31 @@
     color: var(--yellow);
     font-size: 1.375rem;
     line-height: 1.2;
+  }
+
+  /*
+   * The longest words in a name need about 7.5rem, or they break in the middle.
+   * A narrow card moves the price under the name, and a very narrow one the
+   * name under the sprite. Cards are narrow on phones and between other columns.
+   */
+  @container card (max-width: 20rem) {
+    .action-card > header:has(.price) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .price {
+      grid-column: 2;
+    }
+  }
+
+  @container card (max-width: 14rem) {
+    .action-card:not(.crime-card) > header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .price {
+      grid-column: 1;
+    }
   }
 
   /* ------------------------------------------------------------------- nav */
@@ -1035,6 +1067,13 @@
   .boss-stats dd {
     font-size: 1.125rem;
     line-height: 1.3;
+  }
+
+  /* No room for equal columns, so each is as wide as its number. */
+  @container card (max-width: 14rem) {
+    .boss-stats {
+      grid-template-columns: repeat(5, auto);
+    }
   }
 
   .boss-card[data-current="true"] {
@@ -1290,6 +1329,19 @@
     font-size: 1.25rem;
   }
 
+  .hit small {
+    display: block;
+    margin-bottom: 0.2rem;
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  .hit-heal {
+    top: 1.25rem;
+    color: var(--mint);
+    font-size: 1.125rem;
+  }
+
   /* Quick fights overlap their numbers, so neighbours float in different lanes. */
   .hit[data-lane="1"] {
     --lane: -1.75rem;
@@ -1303,6 +1355,31 @@
   }
   .modal-fight .bar-ghost {
     transition: width 260ms ease-in 160ms;
+  }
+
+  .fight-bars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.25rem 1rem;
+  }
+
+  /* A boss has far more HP than a player, so its numbers need more room. */
+  @media (max-width: 24rem) {
+    .fight-bars {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 0.75rem;
+    }
+  }
+
+  /* As high as one chip, so nothing jumps when a status starts or ends. */
+  .fight-status {
+    min-height: 1.75rem;
+  }
+
+  .fight-quote {
+    text-wrap: balance;
+    animation: shake 260ms steps(5);
   }
 
   /* Holds its height while the fight plays, so nothing jumps when it ends. */
@@ -1328,7 +1405,7 @@
     display: grid;
     align-content: start;
     gap: 0.25rem;
-    height: 9.5rem;
+    height: clamp(4.5rem, 100dvh - 35.5rem, 9.5rem);
     overflow-y: auto;
     margin-top: 0.5rem;
     border-radius: 6px;
@@ -1359,10 +1436,15 @@
     color: var(--muted);
   }
 
+  /* Always in reach, also when the fight is taller than the screen. */
   .fight-keys {
+    position: sticky;
+    bottom: -1rem;
     display: flex;
     gap: 0.6rem;
-    margin-top: 1rem;
+    margin-bottom: -1rem;
+    background: var(--card);
+    padding-block: 1rem;
   }
 
   .fight-keys .key:last-child {

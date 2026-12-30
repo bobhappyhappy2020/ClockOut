@@ -1,13 +1,16 @@
 "use client";
 
+import { Fragment } from "react";
 import { buyItem, consumeItem, equipItem } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { EscapeButton } from "@/components/escape-button";
+import { DropChance, GearEffectLines, RarityBadge } from "@/components/gear-details";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
 import { formatMs } from "@/lib/format-ms";
 import { nextDailyReset } from "@/lib/game-day";
+import { floorToBeat } from "@/lib/gear";
 import { DRINKS_PER_DAY, drinksLeft, isDrink, itemPrice } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
@@ -42,16 +45,21 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     item.dex_bonus ? `${t("stat.dexterity.abbr")} +${item.dex_bonus}` : null,
   ].filter((effect) => effect !== null);
 
+  const { rarity } = item;
+  const beat = floorToBeat(profile, item);
+
   const noKey = serviceRoleReady ? null : t("reason.serviceRole");
   const buyReason =
     noKey ??
     (!consumable && owned > 0
       ? t("reason.owned")
-      : profile.level < item.min_level
-        ? t("reason.level", { n: item.min_level })
-        : profile.cash < price
-          ? t("reason.cash", { n: price - profile.cash })
-          : null);
+      : beat
+        ? t("reason.floor", { n: beat })
+        : profile.level < item.min_level
+          ? t("reason.level", { n: item.min_level })
+          : profile.cash < price
+            ? t("reason.cash", { n: price - profile.cash })
+            : null);
   const useReason =
     noKey ??
     (owned < 1
@@ -64,7 +72,14 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             ? t("reason.drinks", { time: formatMs(nextDailyReset(game.now) - game.now) })
             : null);
   const equipReason =
-    noKey ?? (owned < 1 ? t("reason.buyFirst") : equipped ? t("reason.equipped") : null);
+    noKey ??
+    (owned < 1
+      ? t("reason.buyFirst")
+      : equipped
+        ? t("reason.equipped")
+        : beat
+          ? t("reason.floor", { n: beat })
+          : null);
 
   return (
     <article className="card action-card">
@@ -75,17 +90,21 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         <div className="min-w-0 grow">
           <h3 className="card-title">{name}</h3>
           <p className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="muted text-sm">{t(`shop.kind.${item.kind}`)}</span>
+            {rarity ? (
+              <RarityBadge rarity={rarity} />
+            ) : (
+              <span className="muted text-sm">{t(`shop.kind.${item.kind}`)}</span>
+            )}
             {item.min_level > 1 ? (
               <span className="badge">{t("shop.level", { n: item.min_level })}</span>
             ) : null}
             {equipped ? <span className="badge badge-mint">{t("shop.equipped")}</span> : null}
-            {owned > 0 && !equipped ? (
+            {owned > (equipped ? 1 : 0) ? (
               <span className="badge badge-blue">{t("shop.owned", { n: owned })}</span>
             ) : null}
           </p>
         </div>
-        <span className="price digits">{t("shop.price", { n: price })}</span>
+        {item.sold ? <span className="price digits">{t("shop.price", { n: price })}</span> : null}
       </header>
       <p className="card-blurb">{itemBlurb(lang, item)}</p>
       <div className="chips">
@@ -101,6 +120,13 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
           </span>
         )}
       </div>
+      <GearEffectLines item={item} />
+      {rarity && item.floor ? (
+        <p className="muted text-sm">
+          {t("gear.drop", { floor: item.floor })}{" "}
+          <DropChance item={{ ...item, rarity }} profile={profile} />
+        </p>
+      ) : null}
       <div className="card-actions">
         {lockout ? (
           <EscapeButton id={escapeId} item={item} lockout={lockout} game={game} />
@@ -144,7 +170,9 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
 export function AreaPantry({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
   const snacks = game.items.filter((item) => item.kind === "consumable");
-  const gear = game.items.filter((item) => item.kind !== "consumable");
+  const gear = game.items
+    .filter((item) => item.sold || game.inventory.some((row) => row.item_id === item.id && row.quantity > 0))
+    .sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0));
   return (
     <div className="grid grid-cols-1 gap-5">
       <h2 className="label">{t("shop.snacks")}</h2>
@@ -153,12 +181,19 @@ export function AreaPantry({ game }: { game: LiveSnapshot }) {
           <ItemCard key={item.id} item={item} game={game} />
         ))}
       </div>
-      <h2 className="label mt-2">{t("shop.gear")}</h2>
-      <div className="card-grid">
-        {gear.map((item) => (
-          <ItemCard key={item.id} item={item} game={game} />
-        ))}
-      </div>
+      <p className="mt-2">{t("shop.gearHint")}</p>
+      {(["weapon", "armor"] as const).map((kind) => (
+        <Fragment key={kind}>
+          <h2 className="label">{t(`shop.${kind}s`)}</h2>
+          <div className="card-grid">
+            {gear
+              .filter((item) => item.kind === kind)
+              .map((item) => (
+                <ItemCard key={item.id} item={item} game={game} />
+              ))}
+          </div>
+        </Fragment>
+      ))}
     </div>
   );
 }

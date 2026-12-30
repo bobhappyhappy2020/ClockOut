@@ -92,8 +92,21 @@ function parseLegacyLog(text: string): Message | null {
   return null;
 }
 
+/**
+ * A memo points at "the boss of Floor 5", and that floor can get another boss
+ * later. The English name saved next to it says who it really was.
+ */
+function keepSavedNames(message: Message): Message {
+  const refs = Object.entries(message.refs ?? {}).map(([name, ref]) => [
+    name,
+    keyByEnglishName.get(String(message.params?.[name])) ?? ref,
+  ]);
+  return { ...message, refs: Object.fromEntries(refs), more: message.more?.map(keepSavedNames) };
+}
+
 export function renderLog(lang: Lang, text: string): string {
-  const message = decodeMessage(text) ?? parseLegacyLog(text);
+  const saved = decodeMessage(text);
+  const message = saved ? keepSavedNames(saved) : parseLegacyLog(text);
   if (message) return renderMessage(lang, message);
   return text.replace(/\s*\([^)]*[\u4e00-\u9fff][^)]*\)/g, "");
 }

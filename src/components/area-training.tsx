@@ -8,7 +8,7 @@ import { formatNumber } from "@/i18n/number";
 import { lockReason } from "@/lib/lock-reason";
 import type { Tone } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
-import { equippedBonuses } from "@/lib/bonuses";
+import { equippedBonuses } from "@/lib/gear";
 import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
 import { maxSessions, readSessionCount } from "@/lib/training";
 import type { TrainStat } from "@/lib/types";

@@ -31,7 +31,7 @@ export function PixelBar({
           {shortLabel ? (
             <>
               <span className="truncate xl:hidden">{shortLabel}</span>
-              <span className="hidden truncate xl:inline">{label}</span>
+              <span className="hidden xl:inline">{label}</span>
             </>
           ) : (
             <span className="truncate">{label}</span>

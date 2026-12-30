@@ -1,10 +1,11 @@
 "use client";
 
 import { useLanguage } from "@/components/language-provider";
+import { GearEffectLines } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { formatNumber } from "@/i18n/number";
 import { itemName } from "@/i18n/message";
-import { equippedBonuses } from "@/lib/bonuses";
+import { equippedBonuses } from "@/lib/gear";
 import type { GameSnapshot, Item } from "@/lib/types";
 
 function Slot({ item, kind }: { item: Item | undefined; kind: "weapon" | "armor" }) {
@@ -21,6 +22,7 @@ function Slot({ item, kind }: { item: Item | undefined; kind: "weapon" | "armor"
         <p className="font-semibold">
           {item ? itemName(lang, item) : t(kind === "weapon" ? "gear.noWeapon" : "gear.noArmor")}
         </p>
+        {item ? <GearEffectLines item={item} /> : null}
       </div>
     </div>
   );

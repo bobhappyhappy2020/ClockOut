@@ -1,11 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { PixelBar } from "@/components/pixel-bar";
 import { PixelIcon, hasSprite, type SpriteName } from "@/components/pixel-icons";
-import { type ReplayFrame, replayFrame, stepMs } from "@/lib/fight-replay";
-import type { ActionResult, FightReport, FightTurn } from "@/lib/types";
+import { type ReplayFrame, replayFrame, stepTimes } from "@/lib/fight-replay";
+import type { MessageKey } from "@/i18n/message";
+import { formatNumber } from "@/i18n/number";
+import type { ActionResult, FightReport, FightStatus, FighterSide } from "@/lib/types";
 
 /** Ignores a second tap on Skip, which would otherwise close the result unread. */
 const CLOSE_GUARD_MS = 500;
@@ -37,7 +39,7 @@ function Fighter({
   sprite,
   frame,
 }: {
-  side: FightTurn["actor"];
+  side: FighterSide;
   sprite: SpriteName;
   frame: ReplayFrame;
 }) {
@@ -65,9 +67,61 @@ function Fighter({
           data-lane={(hit.index >> 1) % 3}
           aria-hidden="true"
         >
-          {hit.damage === null ? t("fight.miss") : `-${hit.damage}`}
+          {hit.word ? <small>{t(`fight.word.${hit.word}`)}</small> : null}
+          {hit.damage !== null ? `-${formatNumber(hit.damage)}` : hit.word ? null : t("fight.miss")}
         </span>
       ))}
+      {frame.hits.map((hit) =>
+        hit.heal && side === "player" ? (
+          <span key={`heal-${hit.index}`} className="hit hit-heal" aria-hidden="true">
+            +{formatNumber(hit.heal)}
+          </span>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+/** What is still active on one fighter. The row keeps its height when empty. */
+function StatusIcons({ status }: { status: FightStatus }) {
+  const { t } = useLanguage();
+  return (
+    <ul className="chips fight-status">
+      {(Object.keys(status) as Array<keyof FightStatus>).map((name) => (
+        <li key={name} className="chip" title={t(`fight.status.${name}`, { n: status[name] ?? 0 })}>
+          <PixelIcon name={`status-${name}`} size={18} />
+          {name === "weak" || name === "bleed" ? status[name] : null}
+          <span className="sr-only">{t(`fight.status.${name}`, { n: status[name] ?? 0 })}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const LOOT_KEYS: ReadonlySet<MessageKey> = new Set<MessageKey>([
+  "log.drop.new",
+  "log.drop.spare",
+  "log.gear.replaced",
+]);
+
+/** The memo of the fight, with every piece of gear it brought on its own line. */
+function FightResult({ result }: { result: ActionResult }) {
+  const { render } = useLanguage();
+  const { more = [], ...message } = result.message;
+  return (
+    <div className="feedback" data-outcome={result.success ? "success" : "caught"}>
+      <p>{render({ ...message, more: more.filter(({ key }) => !LOOT_KEYS.has(key)) })}</p>
+      {more
+        .filter(({ key }) => LOOT_KEYS.has(key))
+        .map((line, index) => {
+          const slug = line.refs?.item?.split(".")[1] ?? "";
+          return (
+            <p key={index} className="tone-yellow mt-1 flex items-center gap-2 font-semibold">
+              <PixelIcon name={hasSprite(slug) ? slug : "shop"} size={24} />
+              {render(line)}
+            </p>
+          );
+        })}
     </div>
   );
 }
@@ -95,6 +149,7 @@ export function FightModal({
   const readFromTop = useRef(review);
   const total = fight.turns.length;
   const [step, setStep] = useState(review ? total + 1 : 0);
+  const times = useMemo(() => stepTimes(fight), [fight]);
   const frame = replayFrame(fight, step);
   const { done } = frame;
   const sprite = `boss-${fight.floor}`;
@@ -113,9 +168,9 @@ export function FightModal({
       doneAt.current = performance.now();
       return;
     }
-    const timer = window.setTimeout(() => setStep((n) => n + 1), stepMs(step, total));
+    const timer = window.setTimeout(() => setStep((n) => n + 1), times[step]);
     return () => window.clearTimeout(timer);
-  }, [done, step, total]);
+  }, [done, step, times]);
 
   useEffect(() => {
     if (readFromTop.current) readFromTop.current = false;
@@ -161,19 +216,29 @@ export function FightModal({
           </span>
           <Fighter side="boss" sprite={hasSprite(sprite) ? sprite : "boss"} frame={frame} />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="fight-bars">
           <PixelBar
             tone="mint"
             label={t("fight.you")}
             value={frame.playerHp}
             max={fight.playerHpMax}
           />
-          <PixelBar tone="pink" label={bossLabel} value={frame.bossHp} max={fight.bossHpMax} />
+          <PixelBar
+            tone="pink"
+            label={bossLabel}
+            shortLabel={t("fight.boss")}
+            value={frame.bossHp}
+            max={fight.bossHpMax}
+          />
+          <StatusIcons status={frame.playerStatus} />
+          <StatusIcons status={frame.bossStatus} />
         </div>
         <div className="fight-result" role="status">
           {done ? (
-            <p className="feedback" data-outcome={fight.won ? "success" : "caught"}>
-              {render(result.message)}
+            <FightResult result={result} />
+          ) : frame.signature ? (
+            <p key={step} className="fight-quote tone-pink text-center font-bold" aria-hidden="true">
+              {t(`boss.${fight.floor}.quote` as MessageKey)}
             </p>
           ) : frame.acting ? (
             <p className="heading text-center" data-actor={frame.acting} aria-hidden="true">
@@ -192,7 +257,9 @@ export function FightModal({
                 <span>{render(line)}</span>
                 {turn ? (
                   <b aria-hidden="true" data-miss={turn.damage === null}>
-                    {turn.damage === null ? t("fight.miss") : `-${turn.damage}`}
+                    {turn.damage !== null
+                      ? `-${formatNumber(turn.damage)}`
+                      : t(turn.word ? `fight.word.${turn.word}` : "fight.miss")}
                   </b>
                 ) : null}
               </li>

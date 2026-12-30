@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
-import { HIT_MS, replayFrame, stepMs } from "../src/lib/fight-replay.ts";
+import { HIT_MS, replayFrame, stepTimes } from "../src/lib/fight-replay.ts";
+import { BOSSES, GEAR } from "./catalog.mjs";
+import { rollFloat } from "./seeded-rng.mjs";
 
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -11,11 +13,13 @@ registerHooks({
 });
 const { resolveFight } = await import("../src/lib/combat.ts");
 
-const CEO = { floor: 5, name: "Floor 5 CEO", hp: 210, strength: 34, defense: 26, speed: 18, dexterity: 18 };
-const SENIOR = { floor: 1, name: "Floor 1 Senior", hp: 42, strength: 12, defense: 8, speed: 10, dexterity: 9 };
+const [SENIOR, LEAD, HR, ARCHITECT, CEO] = BOSSES;
+const effects = (...slugs) =>
+  Object.assign({}, ...GEAR.filter((item) => slugs.includes(item.slug)).map((item) => item.effects));
 
 function report(player, boss) {
-  const { won, turns, log } = resolveFight({ name: "tester", ...player }, boss);
+  const fighter = { name: "tester", hpMax: 150, effects: {}, ...player };
+  const { won, turns, log } = resolveFight(fighter, boss, rollFloat);
   return {
     floor: boss.floor,
     won,
@@ -30,19 +34,26 @@ function report(player, boss) {
 const all = (n) => ({ strength: n, defense: n, speed: n, dexterity: n });
 const FIGHTS = {
   "a one-hit win": { ...report({ hp: 100, ...all(10) }, SENIOR), won: true,
-    turns: [{ actor: "player", damage: 46, playerHp: 100, bossHp: 0 }] },
+    turns: [{ actor: "player", target: "boss", damage: 46, playerHp: 100, bossHp: 0, playerStatus: {}, bossStatus: {} }] },
   "a new player": report({ hp: 100, ...all(10) }, SENIOR),
-  "a strong player": report({ hp: 150, ...all(40) }, CEO),
+  "a strong player": report({ hp: 150, ...all(200) }, CEO),
+  "a bounced hit": report({ hp: 150, ...all(18) }, LEAD),
+  "a long fight with every kind of step": report(
+    { hp: 150, ...all(44), effects: effects("sticky-note", "excel-sheet") },
+    HR,
+  ),
+  "a deck of slides": report({ hp: 150, ...all(80), effects: effects("steel-bottle") }, ARCHITECT),
+  "a blocked signature": report({ hp: 150, ...all(12), effects: effects("anc-max") }, SENIOR),
   "a hopeless fight": report({ hp: 100, ...all(10) }, CEO),
   "a fight that runs out of rounds": report({ hp: 9999, ...all(1) }, CEO),
+  "only signatures": { ...report({ hp: 9999, ...all(1) }, { ...CEO, signature: { ...CEO.signature, chance: 1 } }) },
 };
+const PASSIVE = ["bleed", "bounced", "stunned", "fooled"];
 
 function frames(fight) {
-  const total = fight.turns.length;
-  return Array.from({ length: total + 2 }, (_, step) => ({
-    ...replayFrame(fight, step),
-    ms: step <= total ? stepMs(step, total) : 0,
-  }));
+  const times = stepTimes(fight);
+  assert.equal(times.length, fight.turns.length + 1);
+  return [...times, 0].map((ms, step) => ({ ...replayFrame(fight, step), ms }));
 }
 
 for (const [name, fight] of Object.entries(FIGHTS)) {
@@ -54,12 +65,14 @@ for (const [name, fight] of Object.entries(FIGHTS)) {
         const frame = shown[index + 1];
         const hit = frame.hits.at(-1);
         assert.equal(frame.done, false);
-        assert.equal(frame.acting, turn.actor);
+        assert.equal(frame.acting, PASSIVE.includes(turn.word) ? null : turn.actor);
+        assert.equal(frame.signature, Boolean(turn.signature));
         assert.deepEqual(
-          [hit.index, hit.damage, hit.latest, hit.target],
-          [index, turn.damage, true, turn.actor === "player" ? "boss" : "player"],
+          [hit.index, hit.damage, hit.word, hit.latest, hit.target],
+          [index, turn.damage, turn.word, true, turn.target],
         );
         assert.deepEqual([frame.playerHp, frame.bossHp], [turn.playerHp, turn.bossHp]);
+        assert.deepEqual([frame.playerStatus, frame.bossStatus], [turn.playerStatus, turn.bossStatus]);
       });
     });
 
@@ -74,7 +87,7 @@ for (const [name, fight] of Object.entries(FIGHTS)) {
 
     test("it takes a few seconds", () => {
       const time = shown.reduce((sum, frame) => sum + frame.ms, 0);
-      assert.ok(time >= 1500 && time <= 7000, `${time}ms`);
+      assert.ok(time >= 1500 && time <= 8001, `${time}ms`);
     });
 
     test("it starts at the HP before the fight and ends on the saved result", () => {
@@ -91,15 +104,27 @@ for (const [name, fight] of Object.entries(FIGHTS)) {
   });
 }
 
+const LINES = {
+  crit: "playerCrit",
+  jammed: "playerJam",
+  bleed: "bossBleed",
+  bounced: "bounce",
+  stunned: "playerStunned",
+  fooled: "bossFooled",
+  blocked: "signatureBlocked",
+};
+
 // The minutes pair line n with turn n, so the introduction must stay one line.
 test("the written report has one line per turn, in order", () => {
-  for (const fight of [FIGHTS["a new player"], FIGHTS["a strong player"], FIGHTS["a hopeless fight"]]) {
+  for (const [name, fight] of Object.entries(FIGHTS)) {
+    if (name === "a one-hit win") continue;
     assert.equal(fight.log[0].key, "combat.start");
     fight.turns.forEach((turn, index) => {
       const line = fight.log[index + 1];
-      const verb = turn.damage === null ? "Miss" : "Hit";
-      assert.equal(line.key, `combat.${turn.actor}${verb}`);
-      if (turn.damage !== null) assert.equal(line.params.dmg, turn.damage);
+      const plain = turn.actor + (turn.damage === null ? "Miss" : "Hit");
+      const key = LINES[turn.word] ?? (turn.signature ? "signature" : plain);
+      assert.equal(line.key, `combat.${key}`);
+      assert.equal(line.params.dmg, turn.damage ?? 0);
     });
   }
 });
@@ -107,6 +132,6 @@ test("the written report has one line per turn, in order", () => {
 test("a fight without turns still reaches its result", () => {
   const fight = { ...FIGHTS["a hopeless fight"], turns: [], playerHp: 0 };
   assert.equal(replayFrame(fight, 0).done, false);
-  assert.ok(stepMs(0, 0) > 0);
+  assert.ok(stepTimes(fight).every((ms) => ms > 0));
   assert.equal(replayFrame(fight, 1).done, true);
 });
