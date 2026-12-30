@@ -92,7 +92,7 @@ Players from before this curve have `profiles.xp_curve = 1`. `toCurrentCurve` in
 All of them are checked on the server and saved by the action that uses them up, so parallel requests cannot get past them.
 
 - **Bosses:** after a fight, won or lost, that boss is away for `bosses.wait_minutes`. The first win pays `cash_reward` and `xp_reward`; later wins pay the `repeat_` ones. All of it is data, in `schema.sql`.
-- **Drinks:** anything with `energy_delta` counts towards 5 a day, from 12:00 AM Malaysia time. The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
+- **Drinks:** anything with `energy_delta` counts towards 5 a day, and the count resets with the [game day](#game-day). The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
 
 ## Slack Off
 

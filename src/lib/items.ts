@@ -1,4 +1,5 @@
 import type { Message } from "@/i18n/message";
+import { gameDay } from "@/lib/game-day";
 import { clamp } from "@/lib/regen";
 import type { Item, Profile } from "@/lib/types";
 
@@ -16,7 +17,6 @@ export function namedItem(item: Item): Required<Pick<Message, "params" | "refs">
 export const DRINKS_PER_DAY = 5;
 const DRINK_PRICE_STEP = 10;
 const DRINK_PRICE_MAX = 500;
-const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** Anything that gives Coffee. All of them share one daily limit. */
 export function isDrink(item: Item): boolean {
@@ -30,14 +30,9 @@ export function itemPrice(item: Item, level: number): number {
   return Math.max(item.price, Math.min(DRINK_PRICE_MAX, price));
 }
 
-/** The calendar day in Malaysia, where the limit resets at midnight. */
-function drinkDay(now: number): string {
-  return new Date(now + MALAYSIA_OFFSET_MS).toISOString().slice(0, 10);
-}
-
 export function drinksLeft(profile: Profile, now: number): number {
   // A saved day after today means another server's clock is slightly ahead. It still counts.
-  const used = profile.drinks_day && profile.drinks_day >= drinkDay(now) ? profile.drinks_today : 0;
+  const used = profile.drinks_day && profile.drinks_day >= gameDay(now) ? profile.drinks_today : 0;
   return Math.max(0, DRINKS_PER_DAY - used);
 }
 
@@ -45,7 +40,7 @@ export function drinksLeft(profile: Profile, now: number): number {
 export function takeDrink(profile: Profile, now: number): Message | null {
   const left = drinksLeft(profile, now);
   if (left < 1) return { key: "err.drinks", params: { n: DRINKS_PER_DAY } };
-  const today = drinkDay(now);
+  const today = gameDay(now);
   if (!profile.drinks_day || profile.drinks_day < today) profile.drinks_day = today;
   profile.drinks_today = DRINKS_PER_DAY - left + 1;
   return null;

@@ -10,6 +10,7 @@ import type { Lang } from "@/i18n/translations";
 import type { BarId, BarRefill } from "@/lib/bar-refill";
 import { formatMs } from "@/lib/format-ms";
 import { gameDay } from "@/lib/game-day";
+import { BATHROOM_COOLDOWN_MS } from "@/lib/regen";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 const BARS: Array<{ id: BarId; icon: SpriteName; tone: Tone }> = [
@@ -20,6 +21,7 @@ const BARS: Array<{ id: BarId; icon: SpriteName; tone: Tone }> = [
 ];
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 function fullAtLine(lang: Lang, fullAt: number, now: number): Message {
   // Rounded up, so the bar really is full once the clock shows this minute.
@@ -35,7 +37,7 @@ function refillLines(lang: Lang, refill: BarRefill, now: number): [Message, Mess
     case "manual":
       return [
         { key: refill.full ? "rail.full" : "refill.manual" },
-        { key: "refill.manualHint" },
+        { key: "refill.manualHint", params: { h: BATHROOM_COOLDOWN_MS / HOUR_MS } },
       ];
     case "full":
       return [
