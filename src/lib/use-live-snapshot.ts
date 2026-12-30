@@ -45,13 +45,13 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
       applyRegen(snapshot.profile, now);
     return {
       ...snapshot,
+      now,
       profile,
       jailActive,
       hospitalActive,
       jailRemainingMs,
       hospitalRemainingMs,
       bathroomRemainingMs: Math.max(0, snapshot.bathroomRemainingMs - elapsed),
-      now,
       refills: {
         energy: barRefill(profile, "energy", now),
         nerve: barRefill(profile, "nerve", now),

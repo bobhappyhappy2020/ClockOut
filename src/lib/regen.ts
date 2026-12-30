@@ -6,8 +6,7 @@ export const NERVE_REGEN_MS = 5 * 60 * 1000;
  */
 export const LIFE_REGEN_MS = 6 * 60 * 1000;
 export const HOSPITAL_MS = 8 * 60 * 1000;
-export const BATHROOM_COOLDOWN_MS = 60 * 1000;
-export const XP_PER_LEVEL = 80;
+export const BATHROOM_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 
 export type RegeneratingProfile = {
   energy: number;
@@ -79,12 +78,56 @@ export function spendBar(
   profile[bar] = Math.max(0, profile[bar] - amount);
 }
 
+const XP_STEP = 80;
+
+/** Each level costs 80 XP more than the one before, so a full refill never pays for the next. */
+export function xpToNextLevel(level: number): number {
+  return level * XP_STEP;
+}
+
+/** Total XP at the start of a level. */
 export function xpForLevel(level: number): number {
-  return Math.max(0, (level - 1) * XP_PER_LEVEL);
+  return (XP_STEP / 2) * level * (level - 1);
 }
 
 export function levelFromXp(xp: number): number {
-  return 1 + Math.floor(Math.max(0, xp) / XP_PER_LEVEL);
+  const level = Math.floor((1 + Math.sqrt(1 + (8 * Math.max(0, xp)) / XP_STEP)) / 2);
+  // The square root can round across a threshold when the total is huge.
+  if (xpForLevel(level) > xp) return Math.max(1, level - 1);
+  return xpForLevel(level + 1) <= xp ? level + 1 : level;
+}
+
+/** 1: every level cost 80 XP. 2: `xpToNextLevel`. New rows start at 1 with 0 XP, equal on both. */
+export const XP_CURVE = 2;
+
+/**
+ * Moves XP saved on the flat curve to the current one, at the same level and the
+ * same progress through it. The next save stores the new total and `xp_curve`
+ * together, so it can only happen once.
+ */
+export function toCurrentCurve<T extends { xp: number; level: number; xp_curve: number }>(
+  profile: T,
+): T {
+  if (profile.xp_curve >= XP_CURVE) return profile;
+  const level = Math.max(profile.level, 1 + Math.floor(profile.xp / XP_STEP));
+  const into = Math.max(0, profile.xp - (level - 1) * XP_STEP);
+  return { ...profile, xp: xpForLevel(level) + into * level, xp_curve: XP_CURVE };
+}
+
+/**
+ * Raises the level to match the XP and fills all four bars to their new maximum.
+ * Returns how many levels were gained. Lockouts are left alone, and so are the
+ * refill timers: `spendBar` starts them when a full bar is next spent.
+ */
+export function applyLevelUps(profile: RegeneratingProfile & { xp: number; level: number }): number {
+  const gained = levelFromXp(profile.xp) - profile.level;
+  if (gained <= 0) return 0;
+  profile.level += gained;
+  profile.energy = profile.energy_max += gained * 5;
+  profile.nerve = profile.nerve_max += gained;
+  profile.happy = profile.happy_max += gained * 2;
+  profile.life = profile.life_max += gained * 5;
+  return gained;
 }
 
 export function applyRegen<T extends RegeneratingProfile>(

@@ -1,7 +1,7 @@
 import { encodeMessage, type Message } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
-import { applyRegen, clamp, levelFromXp } from "@/lib/regen";
+import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type {
   ActionLog,
@@ -15,7 +15,7 @@ import type {
 export { equippedBonuses };
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -116,7 +116,7 @@ export async function loadGameSnapshot(): Promise<
   }
 
   const now = Date.now();
-  const regen = applyRegen(profile as Profile, now);
+  const regen = applyRegen(toCurrentCurve(profile as Profile), now);
 
   const [{ data: items }, { data: inventory }, { data: bosses }, { data: logs }] =
     await Promise.all([
@@ -178,7 +178,7 @@ export async function loadMutablePlayer(userId: string): Promise<Player> {
   if (!profile) throw new Error("Profile not found.");
 
   const now = Date.now();
-  const regen = applyRegen(profile as Profile, now);
+  const regen = applyRegen(toCurrentCurve(profile as Profile), now);
 
   // Read after the profile, never alongside it. If the inventory changes in
   // between, the profile version has moved on too and commitAction refuses.
@@ -217,26 +217,6 @@ export function blockedByStatus({
   if (hospitalActive) return { key: "err.hospital" };
   if (jailActive) return { key: "err.jail" };
   return null;
-}
-
-export function applyLevelUps(profile: Profile): { profile: Profile; leveled: number } {
-  const nextLevel = levelFromXp(profile.xp);
-  if (nextLevel <= profile.level) {
-    return { profile, leveled: 0 };
-  }
-  const gained = nextLevel - profile.level;
-  const updated: Profile = {
-    ...profile,
-    level: nextLevel,
-    energy_max: profile.energy_max + gained * 5,
-    nerve_max: profile.nerve_max + gained,
-    happy_max: profile.happy_max + gained * 2,
-    life_max: profile.life_max + gained * 5,
-    energy: clamp(profile.energy + gained * 5, 0, profile.energy_max + gained * 5),
-    nerve: clamp(profile.nerve + gained, 0, profile.nerve_max + gained),
-    life: clamp(profile.life + gained * 5, 0, profile.life_max + gained * 5),
-  };
-  return { profile: updated, leveled: gained };
 }
 
 /**

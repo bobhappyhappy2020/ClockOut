@@ -56,7 +56,9 @@ export function popupsFor(
   if (effects.energy && effects.energy > 0 && !effects.levelUp) {
     add("blue", "pop.energy", { n: signed(effects.energy) });
   }
-  if (effects.happy && effects.happy > 0) add("yellow", "pop.happy", { n: signed(effects.happy) });
+  if (effects.happy && effects.happy > 0 && !effects.levelUp) {
+    add("yellow", "pop.happy", { n: signed(effects.happy) });
+  }
   if (effects.nerve && !effects.levelUp) add("pink", "pop.nerve", { n: signed(effects.nerve) });
   if (effects.levelUp) add("yellow", "pop.level");
   return popups;

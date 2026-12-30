@@ -36,7 +36,7 @@ const AREA_VIEWS = {
 };
 
 export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
-  const { lang, t } = useLanguage();
+  const { lang, t, render } = useLanguage();
   const [tab, setTab] = useState<AreaId>("desk");
   const [state, setState] = useState<ActionState>({
     activeId: null,
@@ -149,7 +149,9 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
             <PixelIcon name="xp" size={36} />
             <div>
               <p className="heading">{t("level.title", { level: levelUp.level })}</p>
-              <p className="text-sm">{t("level.body", levelUp)}</p>
+              <p className="text-sm">
+                {render({ key: "level.body", params: levelUp, more: [{ key: "level.refill" }] })}
+              </p>
             </div>
           </div>
         ) : null}

@@ -4,8 +4,10 @@ import {
   ENERGY_REGEN_MS,
   LIFE_REGEN_MS,
   NERVE_REGEN_MS,
+  applyLevelUps,
   applyRegen,
   spendBar,
+  xpForLevel,
 } from "../src/lib/regen.ts";
 
 const NOW = Date.parse("2026-12-30T08:00:00.000Z");
@@ -135,5 +137,77 @@ describe("Burnout Ward and HR Detention", () => {
     assert.equal(result.jailActive, false);
     assert.equal(result.profile.jail_until, null);
     assert.equal(result.profile.life, 40);
+  });
+});
+
+describe("levelling up", () => {
+  const drained = { energy: 3, nerve: 0, happy: 7, life: 1 };
+  const bars = ({ energy, nerve, happy, life }) => [energy, nerve, happy, life];
+  const maxes = (p) => [p.energy_max, p.nerve_max, p.happy_max, p.life_max];
+
+  test("nothing changes one XP short of the next level", () => {
+    const next = player({ ...drained, level: 1, xp: xpForLevel(2) - 1 });
+    const before = { ...next };
+    assert.equal(applyLevelUps(next), 0);
+    assert.deepEqual(next, before);
+  });
+
+  test("the exact XP threshold gains the level and fills every bar", () => {
+    const next = player({ ...drained, level: 1, xp: xpForLevel(2) });
+    assert.equal(applyLevelUps(next), 1);
+    assert.equal(next.level, 2);
+    assert.deepEqual(maxes(next), [105, 16, 102, 105]);
+    assert.deepEqual(bars(next), maxes(next));
+  });
+
+  test("several levels at once fill to the last level's maximum", () => {
+    const next = player({ ...drained, level: 1, xp: xpForLevel(5) + 30 });
+    assert.equal(applyLevelUps(next), 4);
+    assert.equal(next.level, 5);
+    assert.deepEqual(maxes(next), [120, 19, 108, 120]);
+    assert.deepEqual(bars(next), maxes(next));
+  });
+
+  test("a level is only paid out once", () => {
+    const next = player({ level: 1, xp: xpForLevel(2) });
+    applyLevelUps(next);
+    spendBar(next, "energy", 50, NOW);
+    assert.equal(applyLevelUps(next), 0);
+    assert.equal(next.energy, 55);
+  });
+
+  test("a level above what the XP is worth is kept", () => {
+    const next = player({ ...drained, level: 9, xp: 0 });
+    assert.equal(applyLevelUps(next), 0);
+    assert.equal(next.level, 9);
+    assert.equal(next.energy, 3);
+  });
+
+  for (const [bar, interval] of [
+    ["energy", ENERGY_REGEN_MS],
+    ["nerve", NERVE_REGEN_MS],
+    ["life", LIFE_REGEN_MS],
+  ]) {
+    test(`${bar} starts a new refill interval after the level-up is spent`, () => {
+      const stamps = { [`${bar}_updated_at`]: ago(interval - 1) };
+      const next = player({ ...drained, ...stamps, level: 1, xp: xpForLevel(2) });
+      applyLevelUps(next);
+      const max = next[`${bar}_max`];
+      const later = applyRegen(next, NOW + 50 * interval).profile;
+      assert.equal(later[bar], max);
+      spendBar(later, bar, 2, NOW + 50 * interval);
+      assert.equal(applyRegen(later, NOW + 51 * interval - 1).profile[bar], max - 2);
+      assert.equal(applyRegen(later, NOW + 51 * interval).profile[bar], max - 1);
+    });
+  }
+
+  test("nobody leaves the ward or detention by levelling up", () => {
+    const locks = { hospital_until: ahead(1000), jail_until: ahead(2000) };
+    const next = player({ ...drained, ...locks, level: 1, xp: xpForLevel(2) });
+    applyLevelUps(next);
+    assert.equal(next.life, 105);
+    const result = applyRegen(next, NOW);
+    assert.equal(result.hospitalRemainingMs, 1000);
+    assert.equal(result.jailRemainingMs, 2000);
   });
 });

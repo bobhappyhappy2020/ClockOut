@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { formatMs } from "@/components/countdown";
 import { useLanguage } from "@/components/language-provider";
 import { PixelBar, type Tone } from "@/components/pixel-bar";
 import type { SpriteName } from "@/components/pixel-icons";
@@ -9,6 +8,7 @@ import type { Message } from "@/i18n/message";
 import { formatDate, formatTime, formatWeekday } from "@/i18n/time";
 import type { Lang } from "@/i18n/translations";
 import type { BarId, BarRefill } from "@/lib/bar-refill";
+import { formatMs } from "@/lib/format-ms";
 import { gameDay } from "@/lib/game-day";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
