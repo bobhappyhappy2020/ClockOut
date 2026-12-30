@@ -238,6 +238,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         effects: equippedEffects(profile, items),
       },
       boss,
+      rollFloat,
     );
 
     const fight: FightReport = {

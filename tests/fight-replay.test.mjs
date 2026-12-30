@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
 import { HIT_MS, replayFrame, stepTimes } from "../src/lib/fight-replay.ts";
 import { BOSSES, GEAR } from "./catalog.mjs";
+import { rollFloat } from "./seeded-rng.mjs";
 
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -18,7 +19,7 @@ const effects = (...slugs) =>
 
 function report(player, boss) {
   const fighter = { name: "tester", hpMax: 150, effects: {}, ...player };
-  const { won, turns, log } = resolveFight(fighter, boss);
+  const { won, turns, log } = resolveFight(fighter, boss, rollFloat);
   return {
     floor: boss.floor,
     won,

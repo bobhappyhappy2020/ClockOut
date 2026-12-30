@@ -217,7 +217,7 @@ export function FightModal({
           </span>
           <Fighter side="boss" sprite={hasSprite(sprite) ? sprite : "boss"} frame={frame} />
         </div>
-        <div className="grid grid-cols-2 items-end gap-x-4 gap-y-1">
+        <div className="fight-bars">
           <PixelBar
             tone="mint"
             label={t("fight.you")}

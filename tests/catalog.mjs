@@ -62,20 +62,26 @@ export function changesTo(table, sql) {
 
 const matches = (row, where) => Object.entries(where).every(([name, value]) => row[name] === value);
 
-function load(table, defaults) {
+const DEFAULTS = {
+  items: {
+    energy_delta: 0, happy_delta: 0, life_delta: 0, clears_hospital: false, clears_jail: false,
+    str_bonus: 0, def_bonus: 0, spd_bonus: 0, dex_bonus: 0,
+    min_level: 1, floor: null, rarity: null, effects: {}, sold: true, replaced_by: null,
+  },
+  bosses: {},
+};
+
+/** The rows a file leaves in a table that was empty. */
+export function load(table, sql) {
   const rows = [];
-  for (const { where, set } of changesTo(table, readSql("schema.sql"))) {
+  for (const { where, set } of changesTo(table, sql)) {
     const row = rows.find((known) => matches(known, where));
     if (row) Object.assign(row, set);
-    else rows.push({ ...defaults, ...set });
+    else rows.push({ ...DEFAULTS[table], ...set });
   }
   return rows.sort((a, b) => a.id - b.id);
 }
 
-export const ITEMS = load("items", {
-  energy_delta: 0, happy_delta: 0, life_delta: 0, clears_hospital: false, clears_jail: false,
-  str_bonus: 0, def_bonus: 0, spd_bonus: 0, dex_bonus: 0,
-  min_level: 1, floor: null, rarity: null, effects: {}, sold: true, replaced_by: null,
-});
-export const BOSSES = load("bosses", {});
+export const ITEMS = load("items", readSql("schema.sql"));
+export const BOSSES = load("bosses", readSql("schema.sql"));
 export const GEAR = ITEMS.filter((item) => item.floor !== null);

@@ -553,7 +553,7 @@
 
   .bar-label {
     display: flex;
-    align-items: baseline;
+    align-items: last baseline;
     justify-content: space-between;
     gap: 0.5rem;
     margin-bottom: 2px;
@@ -848,6 +848,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+    container: card / inline-size;
   }
 
   .action-card > header {
@@ -881,14 +882,28 @@
     line-height: 1.2;
   }
 
-  /* Next to the price there is no room for the longest words in a name. */
-  @media (max-width: 24rem) {
+  /*
+   * The longest words in a name need about 7.5rem, or they break in the middle.
+   * A narrow card moves the price under the name, and a very narrow one the
+   * name under the sprite. Cards are narrow on phones and between other columns.
+   */
+  @container card (max-width: 20rem) {
     .action-card > header:has(.price) {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
     }
     .price {
       grid-column: 2;
+    }
+  }
+
+  @container card (max-width: 14rem) {
+    .action-card:not(.crime-card) > header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .price {
+      grid-column: 1;
     }
   }
 
@@ -1331,6 +1346,21 @@
   }
   .modal-fight .bar-ghost {
     transition: width 260ms ease-in 160ms;
+  }
+
+  .fight-bars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.25rem 1rem;
+  }
+
+  /* A boss has far more HP than a player, so its numbers need more room. */
+  @media (max-width: 24rem) {
+    .fight-bars {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      column-gap: 0.75rem;
+    }
   }
 
   /* As high as one chip, so nothing jumps when a status starts or ends. */

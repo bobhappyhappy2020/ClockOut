@@ -341,6 +341,12 @@ const en = {
   // Gear no longer in the game. Old memos still name it.
   "item.stapler.name": "Office Stapler",
   "item.company-lanyard.name": "Company Lanyard",
+  // Bosses that have had another name. Old memos still name them.
+  "boss.floor-1-senior.name": "Floor 1 Senior",
+  "boss.floor-2-manager.name": "Floor 2 Manager",
+  "boss.floor-3-director.name": "Floor 3 Director",
+  "boss.floor-4-vp.name": "Floor 4 VP",
+  "boss.floor-5-ceo.name": "Floor 5 CEO",
 
   "reason.jail": "In HR Detention",
   "reason.hospital": "In Burnout Ward",
@@ -868,6 +874,11 @@ const zh: Record<MessageKey, string> = {
   // Gear no longer in the game. Old memos still name it.
   "item.stapler.name": "订书机",
   "item.company-lanyard.name": "工牌挂绳",
+  "boss.floor-1-senior.name": "一楼前辈",
+  "boss.floor-2-manager.name": "二楼经理",
+  "boss.floor-3-director.name": "三楼总监",
+  "boss.floor-4-vp.name": "四楼副总裁",
+  "boss.floor-5-ceo.name": "五楼总裁",
 
   "reason.jail": "正在小黑屋",
   "reason.hospital": "正在过劳病房",

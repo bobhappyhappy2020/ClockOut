@@ -104,7 +104,17 @@ A boss is one row in `bosses` and a piece of gear is one row in `items`. Their n
 - **Copies:** `player_inventory.dropped` is how many copies came from bosses. The others were bought.
 - **Old gear:** `items.sold = false` takes a piece out of the shop. With `replaced_by`, owners get the new piece when they next win on its floor.
 
-To add a boss or a piece of gear, add its row to `schema.sql` and `upgrade.sql`, its text to the dictionary (`boss.N.name` and `boss.N.quote`, or `item.<slug>.name` and `item.<slug>.blurb`), and a sprite called `boss-N` or `<slug>`. `tests/catalog.test.mjs` fails if anything is missing or if the two SQL files disagree. `tests/gear.test.mjs` compares fights with `tests/fixtures/fights.json`, the results the balance was worked out with, so it also fails when a number changes. After changing the balance on purpose, update that file too.
+To add a boss or any item:
+
+1. Add the same row to `schema.sql` (new databases) and `upgrade.sql` (the live one).
+2. Add its text to `src/i18n/translations.ts` in both languages: `boss.N.name` and `boss.N.quote`, or `item.<slug>.name` and `item.<slug>.blurb`. The names must match the row.
+3. Add a sprite called `boss-N` or `<slug>` to `src/components/pixel-sprites.ts`.
+
+`tests/catalog.test.mjs` fails if any of these is missing or if the two SQL files disagree, including on `commit_action` and the other functions they share.
+
+To rename a boss, or give its floor to another one, keep the old name in the dictionary under a key of its own, like `boss.floor-5-ceo.name`. Memos save the English name, so an old win keeps naming the boss that was really beaten.
+
+`tests/gear.test.mjs` compares fights with `tests/fixtures/fights.json`, the results the balance was worked out with, so it also fails when a number changes. After changing the balance on purpose, update that file too. `resolveFight` takes its dice as an argument, so a test can roll any number it wants.
 
 `src/lib/fight-replay.ts` keeps every replay under about 8 seconds, however many turns and signature attacks a fight has.
 

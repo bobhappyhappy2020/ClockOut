@@ -6,15 +6,13 @@ import { BOSSES, GEAR, ITEMS } from "./catalog.mjs";
 import { rollFloat, setSeed } from "./seeded-rng.mjs";
 
 registerHooks({
-  resolve: (specifier, context, next) => {
-    if (specifier === "@/lib/rng") return next(new URL("./seeded-rng.mjs", import.meta.url).href, context);
-    return next(
+  resolve: (specifier, context, next) =>
+    next(
       specifier.startsWith("@/")
         ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
         : specifier,
       context,
-    );
-  },
+    ),
 });
 
 const { resolveFight } = await import("../src/lib/combat.ts");
@@ -44,6 +42,7 @@ function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dext
       effects: equippedEffects(profile, ITEMS),
     },
     BOSSES[floor - 1],
+    rollFloat,
   );
 }
 
@@ -59,6 +58,46 @@ test("every boss and piece of gear fights as the balance was worked out", () => 
     const result = fight(seed, floor, piece("weapon", w), piece("armor", a), life, [str, def, spd, dex]);
     assert.deepEqual([result.won, result.playerHp, result.happyLost], [won, hp, happyLost], `seed ${seed}`);
   }
+});
+
+describe("one roll at a time", () => {
+  const plain = { name: "boss", floor: 1, hp: 1000, strength: 40, defense: 10, speed: 1, dexterity: 10, signature: null };
+  const player = { name: "tester", hp: 100, hpMax: 100, strength: 30, defense: 20, speed: 10, dexterity: 1, effects: {} };
+  /** The first turns of a fight in which these numbers are rolled, in this order. */
+  function turns(rolls, { you, boss } = {}) {
+    const dice = [...rolls];
+    const { turns: all } = resolveFight({ ...player, ...you }, { ...plain, ...boss }, () => dice.shift() ?? 0.999);
+    return all.map(({ actor, damage, word }) => [actor, damage, word]);
+  }
+
+  test("the hit chance is 62%, and 1.5 points more or less for each point of DEX over SPD", () => {
+    for (const [dexterity, chance] of [[1, 0.62], [11, 0.77], [500, 0.92]]) {
+      assert.deepEqual(turns([chance - 0.001, 0.2, 0.9], { you: { dexterity } })[0], ["player", 25, undefined]);
+      assert.deepEqual(turns([chance + 0.001], { you: { dexterity } })[0], ["player", null, undefined]);
+    }
+    assert.equal(turns([0.279, 0.2, 0.9], { boss: { speed: 9 }, you: { dexterity: -50 } })[0][1], 25);
+    assert.equal(turns([0.281], { boss: { speed: 9 }, you: { dexterity: -50 } })[0][1], null);
+  });
+
+  test("damage is STR minus half of DEF, from 1 less to 3 more", () => {
+    for (const [roll, damage] of [[0, 24], [0.2, 25], [0.4, 26], [0.6, 27], [0.999, 28]]) {
+      assert.equal(turns([0, roll, 0.9])[0][1], damage);
+      assert.deepEqual(turns([0.999, 0, roll])[1], ["boss", damage + 5, undefined]);
+    }
+    assert.equal(turns([0, 0, 0.9], { boss: { defense: 9999 } })[0][1], 1);
+  });
+
+  test("a critical hit does half as much again", () => {
+    const you = { effects: { crit: 0.1 } };
+    assert.deepEqual(turns([0, 0.4, 0.099], { you })[0], ["player", 39, "crit"]);
+    assert.deepEqual(turns([0, 0.4, 0.1], { you })[0], ["player", 26, undefined]);
+  });
+
+  test("a boss uses its signature exactly as often as its row says", () => {
+    const boss = { signature: { chance: 0.2, type: "call", damage: 0.05 } };
+    assert.equal(turns([0.999, 0.199], { boss })[1][1], 5);
+    assert.equal(turns([0.999, 0.2, 0, 0.2], { boss })[1][1], 30);
+  });
 });
 
 describe("fight rules", () => {
@@ -91,7 +130,7 @@ describe("fight rules", () => {
     const [boss] = BOSSES;
     setSeed(1);
     const tank = { name: "tank", hp: 100, hpMax: 100, strength: 1, defense: 9999, speed: 1, dexterity: 1, effects: {} };
-    const { turns } = resolveFight(tank, boss);
+    const { turns } = resolveFight(tank, boss, rollFloat);
     const hits = turns.filter(({ actor, damage, signature }) => actor === "boss" && damage && !signature);
     assert.ok(hits.length > 3);
     assert.ok(hits.every(({ damage }) => damage === 3));

@@ -12,16 +12,11 @@ import { translations } from "@/i18n/translations";
  * can be read back into messages and shown in either language.
  */
 
-const keyByEnglishName = new Map<string, string>([
-  ...Object.entries(translations.en)
+const keyByEnglishName = new Map<string, string>(
+  Object.entries(translations.en)
     .filter(([key]) => /^(crime|item|boss)\..+\.name$|^stat\.[a-z]+$/.test(key))
-    .map(([key, name]): [string, string] => [name, key]),
-  // What the bosses were called back then.
-  ["Floor 1 Senior", "boss.1.name"],
-  ["Floor 2 Manager", "boss.2.name"],
-  ["Floor 3 Director", "boss.3.name"],
-  ["Floor 4 VP", "boss.4.name"],
-]);
+    .map(([key, name]) => [name, key]),
+);
 
 function named(name: string, value: string): Pick<Message, "params" | "refs"> {
   const ref = keyByEnglishName.get(value);
@@ -97,8 +92,21 @@ function parseLegacyLog(text: string): Message | null {
   return null;
 }
 
+/**
+ * A memo points at "the boss of Floor 5", and that floor can get another boss
+ * later. The English name saved next to it says who it really was.
+ */
+function keepSavedNames(message: Message): Message {
+  const refs = Object.entries(message.refs ?? {}).map(([name, ref]) => [
+    name,
+    keyByEnglishName.get(String(message.params?.[name])) ?? ref,
+  ]);
+  return { ...message, refs: Object.fromEntries(refs), more: message.more?.map(keepSavedNames) };
+}
+
 export function renderLog(lang: Lang, text: string): string {
-  const message = decodeMessage(text) ?? parseLegacyLog(text);
+  const saved = decodeMessage(text);
+  const message = saved ? keepSavedNames(saved) : parseLegacyLog(text);
   if (message) return renderMessage(lang, message);
   return text.replace(/\s*\([^)]*[\u4e00-\u9fff][^)]*\)/g, "");
 }

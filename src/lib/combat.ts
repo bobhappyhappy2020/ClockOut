@@ -8,7 +8,6 @@ import {
   WEAKENED,
   percent,
 } from "@/lib/fight-rules";
-import { rollFloat, rollRange } from "@/lib/rng";
 import type { Boss, FightTurn, GearEffects, Signature } from "@/lib/types";
 
 const MAX_ROUNDS = 24;
@@ -39,22 +38,21 @@ function hitChance(attackerDex: number, defenderSpd: number): number {
   return Math.min(0.92, Math.max(0.28, raw));
 }
 
-function damage(attackerStr: number, defenderDef: number): number {
-  const spread = rollRange(-1, 3);
-  return Math.max(1, attackerStr - Math.floor(defenderDef / 2) + spread);
-}
-
 /**
  * Decides the whole fight. Every entry in `turns` has one line in `log`, after
- * the opening line, so the replay can show them together.
+ * the opening line, so the replay can show them together. `roll` gives a number
+ * from 0 up to but not including 1.
  */
-export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
+export function resolveFight(player: Fighter, boss: Boss, roll: () => number): FightOutcome {
   const gear = player.effects;
   const { signature } = boss;
   const crit = (boss.floor <= LOW_FLOORS ? gear.crit_low : undefined) ?? gear.crit ?? 0;
   const playerHits = hitChance(player.dexterity, boss.speed);
   const bossHits = hitChance(boss.dexterity, player.speed) - (gear.dodge ?? 0);
   const share = (part: number) => Math.round(player.hpMax * part);
+  /** From 1 less to 3 more than the attack leaves after defense. */
+  const damage = (strength: number, defense: number) =>
+    Math.max(1, strength - Math.floor(defense / 2) + Math.floor(roll() * 5) - 1);
 
   let playerHp = player.hp;
   let bossHp = boss.hp;
@@ -66,7 +64,7 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
   let bounce = false;
   let weak = 0;
   let bossBleed = 0;
-  let fooled = Boolean(gear.camo) && rollFloat() < (gear.camo ?? 0);
+  let fooled = Boolean(gear.camo) && roll() < (gear.camo ?? 0);
 
   const params = { boss: boss.name };
   const refs = { boss: `boss.${boss.floor}.name`, quote: `boss.${boss.floor}.quote` };
@@ -107,17 +105,17 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
     }
     justStunned = false;
 
-    if (rollFloat() > playerHits) {
+    if (roll() > playerHits) {
       record({ actor: "player", target: "boss", damage: null }, "combat.playerMiss");
       return;
     }
 
     let dealt = damage(player.strength, boss.defense);
     let word: "jammed" | "crit" | undefined;
-    if (gear.jam && rollFloat() < gear.jam) {
+    if (gear.jam && roll() < gear.jam) {
       dealt = 1;
       word = "jammed";
-    } else if (rollFloat() < crit) {
+    } else if (roll() < crit) {
       dealt = Math.round(dealt * CRIT);
       word = "crit";
     }
@@ -153,7 +151,7 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
     let dealt = share(signature.damage);
     if (signature.hits) {
       const { count, chance } = signature.hits;
-      const landed = Array.from({ length: count }, rollFloat).filter((roll) => roll < chance).length;
+      const landed = Array.from({ length: count }, roll).filter((rolled) => rolled < chance).length;
       dealt *= landed;
       more.push({ key: "combat.slides", params: { n: landed, count } });
     }
@@ -164,7 +162,7 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
     playerHp -= dealt;
 
     const loses =
-      signature.lose_turn === 1 || (signature.lose_turn ? rollFloat() < signature.lose_turn : false);
+      signature.lose_turn === 1 || (signature.lose_turn ? roll() < signature.lose_turn : false);
     if (playerHp > 0) {
       if (loses && !justStunned) {
         stunned = true;
@@ -202,11 +200,11 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
       record({ actor: "player", target: "boss", damage: null, word: "fooled" }, "combat.bossFooled");
       return;
     }
-    if (signature && rollFloat() < signature.chance) {
+    if (signature && roll() < signature.chance) {
       signatureAttack(signature);
       return;
     }
-    if (rollFloat() > bossHits) {
+    if (roll() > bossHits) {
       record({ actor: "boss", target: "player", damage: null }, "combat.bossMiss");
       return;
     }
@@ -219,7 +217,7 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
   }
 
   const playerFirst =
-    player.speed > boss.speed || (player.speed === boss.speed && rollFloat() >= 0.5);
+    player.speed > boss.speed || (player.speed === boss.speed && roll() >= 0.5);
   const order = playerFirst ? [playerTurn, bossTurn] : [bossTurn, playerTurn];
 
   for (; round <= MAX_ROUNDS && playerHp > 0 && bossHp > 0; round += 1) {
