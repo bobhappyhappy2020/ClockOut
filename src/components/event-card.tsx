@@ -69,7 +69,7 @@ function EventDropRow({
 
   return (
     <Drop sprite={slug} name={t(`item.${slug}.name` as MessageKey)}>
-      <span className="muted block">{chance}</span>
+      <span className="muted block first-letter:uppercase">{chance}</span>
       <span className="muted block">{counts.join(" · ")}</span>
       {opens ? (
         describeBox(opens).map((line, index) => <p key={index}>{render(line)}</p>)
@@ -102,7 +102,7 @@ export function EventCard({ game, area }: { game: LiveSnapshot; area: AreaId }) 
   const [{ slug }] = event.drops;
   const last = event.ends - 1;
   return (
-    <section className="card mb-5">
+    <section className="card">
       <div className="flex items-center gap-3">
         <span className="sprite-tile sprite-tile-lg">
           <PixelIcon name={hasSprite(slug) ? slug : "shop"} size={48} />
