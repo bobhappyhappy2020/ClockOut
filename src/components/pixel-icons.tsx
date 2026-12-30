@@ -24,11 +24,11 @@ function Svg({
 export function IconCoffee(props: IconProps) {
   return (
     <Svg {...props} title={props.title ?? "Coffee"}>
-      <rect x="3" y="5" width="8" height="8" fill="#073B4C" />
+      <rect x="3" y="5" width="8" height="8" fill="#118AB2" />
       <rect x="4" y="6" width="6" height="3" fill="#FFD166" />
-      <rect x="11" y="7" width="2" height="4" fill="#073B4C" />
-      <rect x="5" y="2" width="1" height="2" fill="#118AB2" />
-      <rect x="7" y="1" width="1" height="3" fill="#118AB2" />
+      <rect x="11" y="7" width="2" height="4" fill="#118AB2" />
+      <rect x="5" y="2" width="1" height="2" fill="#06D6A0" />
+      <rect x="7" y="1" width="1" height="3" fill="#06D6A0" />
     </Svg>
   );
 }
@@ -36,8 +36,8 @@ export function IconCoffee(props: IconProps) {
 export function IconNerve(props: IconProps) {
   return (
     <Svg {...props} title={props.title ?? "Audacity"}>
-      <rect x="7" y="2" width="2" height="8" fill="#073B4C" />
-      <rect x="6" y="11" width="4" height="3" fill="#FFD166" />
+      <rect x="7" y="2" width="2" height="8" fill="#FFD166" />
+      <rect x="6" y="11" width="4" height="3" fill="#118AB2" />
       <rect x="4" y="4" width="8" height="2" fill="#EF476F" />
     </Svg>
   );
@@ -107,7 +107,7 @@ export function IconAvatar() {
 export function IconDesk(props: IconProps) {
   return (
     <Svg {...props} title={props.title ?? "Desk"}>
-      <rect x="2" y="7" width="12" height="2" fill="#FFD166" />
+      <rect x="2" y="7" width="12" height="2" fill="#06D6A0" />
       <rect x="3" y="9" width="2" height="5" fill="#118AB2" />
       <rect x="11" y="9" width="2" height="5" fill="#118AB2" />
       <rect x="6" y="4" width="4" height="3" fill="#EF476F" />
@@ -129,11 +129,11 @@ export function IconSlack(props: IconProps) {
 export function IconTrain(props: IconProps) {
   return (
     <Svg {...props} title={props.title ?? "Training"}>
-      <rect x="2" y="7" width="12" height="2" fill="#073B4C" />
+      <rect x="2" y="7" width="12" height="2" fill="#FFD166" />
       <rect x="1" y="5" width="3" height="6" fill="#118AB2" />
       <rect x="12" y="5" width="3" height="6" fill="#118AB2" />
       <rect x="4" y="6" width="2" height="4" fill="#06D6A0" />
-      <rect x="10" y="6" width="2" height="4" fill="#06D6A0" />
+      <rect x="10" y="6" width="2" height="4" fill="#EF476F" />
     </Svg>
   );
 }
