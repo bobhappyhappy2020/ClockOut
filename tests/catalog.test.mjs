@@ -51,19 +51,13 @@ describe("old memos name the boss that was really beaten", () => {
     for (const boss of BOSSES) assertReads(boss.floor, boss.name, boss.name_zh);
   });
 
-  test("the CEO, after someone else moves to Floor 5", () => {
-    const names = [en["boss.5.name"], zh["boss.5.name"]];
-    [en["boss.5.name"], zh["boss.5.name"]] = ["The KPI Enforcer (Ops Manager)", "KPI杀手"];
-    try {
-      assertReads(5, "Floor 5 CEO", "五楼总裁");
-    } finally {
-      [en["boss.5.name"], zh["boss.5.name"]] = names;
-    }
+  test("the CEO, from when he was on Floor 5", () => {
+    assertReads(5, "Floor 5 CEO", "五楼总裁");
   });
 
   test("every name upgrade.sql replaces is still in the dictionary", () => {
     const old = changesTo("bosses", readSql("upgrade.sql")).flatMap(({ set }) => set.old_name ?? []);
-    assert.ok(old.length >= 4);
+    assert.ok(old.length >= 5);
     const kept = Object.entries(en).filter(([key]) => /^boss\.[a-z].*\.name$/.test(key));
     for (const name of old) assert.ok(kept.some(([, text]) => text === name), name);
   });
@@ -112,6 +106,14 @@ describe("schema.sql and upgrade.sql agree", () => {
     assert.equal([...installed.keys()].filter((name) => name.startsWith("commit_action(")).length, 2);
     assert.deepEqual([...upgraded.keys()].sort(), [...installed.keys()].sort());
     for (const [name, text] of installed) assert.equal(upgraded.get(name), text, name);
+  });
+
+  test("both let players read the same part of the catalog", () => {
+    const policy = (sql, table) =>
+      sql.match(new RegExp(`^create policy "${table} are readable".*?;$`, "ms"))[0].replace(/\s+/g, " ");
+    for (const table of ["items", "bosses"]) {
+      assert.equal(policy(upgrade, table), policy(readSql("schema.sql"), table));
+    }
   });
 });
 

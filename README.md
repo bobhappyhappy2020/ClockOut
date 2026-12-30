@@ -102,10 +102,13 @@ All of them are checked on the server and saved by the action that uses them up,
 A boss is one row in `bosses` and a piece of gear is one row in `items`. Their numbers live there and nowhere else, and the shop, the boss cards and the fight all read them.
 
 - **Signature attacks:** `bosses.signature` says what a boss may do instead of a normal hit, and `items.effects` what a piece does besides its stats. The keys are the `Signature` and `GearEffects` types in `src/lib/types.ts`. `src/lib/fight-rules.ts` holds the rules they share (such as x1.5 for a critical hit) and writes the sentences players read, so the text always shows the real numbers.
+- **Floors:** the top floor is the highest one in `bosses`, so adding a floor only takes a row. A win on the highest floor a player has opened opens the next one, and not only the first win, because a floor can be added above one that is already beaten.
+- **Job titles:** beating a boss gives its `job_title` if that is better than the player's own. Whoever beat the CEO while he was on Floor 5 keeps "Clock-Out Legend".
 - **Drops:** every win on a floor rolls once for each piece with that `floor`. The chance and the guarantee depend on the rarity: `DROP_RATES` in `src/lib/gear.ts`. `profiles.drop_misses` counts wins without a piece, by item id.
 - **Beating a floor:** `profiles.boss_wins` counts wins by floor. Gear above Floor 1 can only be bought or worn after its floor is beaten; the server checks it.
 - **Copies:** `player_inventory.dropped` is how many copies came from bosses. The others were bought.
-- **Old gear:** `items.sold = false` takes a piece out of the shop. With `replaced_by`, owners get the new piece when they next win on its floor.
+- **Not for sale:** `items.sold = false` keeps a piece out of the shop. Legendary and Mythic gear only drops, and its `price` is what it counts as worth in the balance. With `replaced_by`, owners of old gear get the new piece when they next win on its floor.
+- **Who can read the rows:** the game reads `items` and `bosses` as the server. Players can only read them up to Floor 5, because servers from before Floor 6 read them as the player and cannot show anything newer. A row with a new kind of effect or rarity needs the same care: the SQL runs before the deploy.
 
 To add a boss or any item:
 

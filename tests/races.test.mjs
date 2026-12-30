@@ -676,7 +676,7 @@ describe("levelling up", { concurrency: false }, () => {
 });
 
 describe("limits", { concurrency: false }, () => {
-  const strong = { strength: 900, defense: 900, speed: 900, dexterity: 900, floor_unlocked: 5 };
+  const strong = { strength: 9000, defense: 9000, speed: 9000, dexterity: 9000 };
   const rested = { energy: 900, energy_max: 900 };
   const inAnHour = 3_600_000;
   const near = (time, ms) => Math.abs(Date.parse(time) - Date.now() - ms) < 10_000;
@@ -688,7 +688,7 @@ describe("limits", { concurrency: false }, () => {
 
   test("20 parallel fights meet a boss once", async () => {
     for (let round = 0; round < 5; round += 1) {
-      const player = await newPlayer({ ...strong, ...rested, floor_unlocked: 1 });
+      const player = await newPlayer({ ...strong, ...rested });
       const start = await saved(player);
       const results = await times(20, () => act(player, "fightBoss", 1));
       const end = await saved(player);
@@ -702,8 +702,8 @@ describe("limits", { concurrency: false }, () => {
 
   test("every boss waits its own time, then pays the smaller reward", async () => {
     const bosses = check(await admin.from("bosses").select("*").order("floor"));
-    assert.deepEqual(bosses.map((boss) => boss.wait_minutes), [60, 90, 120, 150, 180]);
-    const player = await newPlayer({ ...strong, ...rested, ...atLevel(60), floor_unlocked: 1 });
+    assert.deepEqual(bosses.map((boss) => boss.wait_minutes), [60, 90, 120, 150, ...Array(6).fill(180)]);
+    const player = await newPlayer({ ...strong, ...rested, ...atLevel(60) });
     for (const boss of bosses) {
       const first = await act(player, "fightBoss", boss.floor);
       assert.equal(first.effects.cash, boss.cash_reward);
@@ -715,7 +715,7 @@ describe("limits", { concurrency: false }, () => {
       assert.equal((await act(player, "fightBoss", boss.floor)).message.key, "err.bossWait");
     }
     const before = (await saved(player)).profile;
-    check(await admin.from("profiles").update({ boss_ready_at: { 5: soon(-1) } }).eq("id", player.id));
+    check(await admin.from("profiles").update({ boss_ready_at: { [bosses.length]: soon(-1) } }).eq("id", player.id));
     for (const boss of bosses.toReversed()) {
       const again = await act(player, "fightBoss", boss.floor);
       assert.equal(again.effects.cash, boss.repeat_cash_reward);
@@ -723,7 +723,7 @@ describe("limits", { concurrency: false }, () => {
     }
     const { profile } = await saved(player);
     assert.equal(profile.job_title, before.job_title);
-    assert.equal(profile.floor_unlocked, 5);
+    assert.equal(profile.floor_unlocked, bosses.length);
   });
 
   test("a loss starts the wait too, for that boss only", async () => {
@@ -820,11 +820,10 @@ describe("players from before the XP curve changed", { concurrency: false }, () 
 });
 
 describe("gear", { concurrency: false }, () => {
-  const strong = { strength: 900, defense: 900, speed: 900, dexterity: 900 };
+  const strong = { strength: 9000, defense: 9000, speed: 9000, dexterity: 9000 };
   const rested = { energy: 900, energy_max: 900 };
   /** One win away from being certain, for every piece. */
   const due = Object.fromEntries(GEAR.map((item) => [item.id, 99]));
-  const none = Object.fromEntries(GEAR.map((item) => [item.id, 0]));
   const one = (ids) => Object.fromEntries(ids.map((id) => [id, 1]));
   const beaten = (floor) => Object.fromEntries(BOSSES.slice(0, floor).map((boss) => [boss.floor, 1]));
   const OLD = ITEMS.filter((item) => item.replaced_by);
@@ -846,22 +845,28 @@ describe("gear", { concurrency: false }, () => {
   });
 
   test("different bosses beaten together each keep their drops, wins and count", async () => {
-    for (let round = 0; round < 5; round += 1) {
-      const player = await newPlayer({ ...strong, ...rested, floor_unlocked: 5, drop_misses: due });
-      const start = await saved(player);
-      const results = await Promise.all([
-        ...BOSSES.map(({ floor }) => act(player, "fightBoss", floor)),
-        act(player, "trainStat", "strength", 1),
-      ]);
-      const end = await saved(player);
-      for (const { ok, message } of results) assert.ok(ok, message.key);
-      assert.deepEqual(end.dropped, one(GEAR.map((item) => item.id)));
-      assert.deepEqual(end.items, end.dropped);
-      assert.deepEqual(end.profile.drop_misses, none);
-      assert.deepEqual(end.profile.boss_wins, beaten(5));
-      assertNothingLost(start, end, results);
-      const told = results.flatMap(({ message }) => message.more ?? []);
-      assert.equal(told.filter(({ key }) => key === "log.drop.new").length, GEAR.length);
+    // Five at a time, so nobody gives up waiting for a turn to save.
+    for (const bosses of [BOSSES.slice(0, 5), BOSSES.slice(5)]) {
+      const gear = GEAR.filter((item) => bosses.some((boss) => boss.floor === item.floor));
+      for (let round = 0; round < 5; round += 1) {
+        const floor_unlocked = bosses.at(-1).floor;
+        const player = await newPlayer({ ...strong, ...rested, floor_unlocked, drop_misses: due });
+        const start = await saved(player);
+        const results = await Promise.all([
+          ...bosses.map(({ floor }) => act(player, "fightBoss", floor)),
+          act(player, "trainStat", "strength", 1),
+        ]);
+        const end = await saved(player);
+        for (const { ok, message } of results) assert.ok(ok, message.key);
+        assert.deepEqual(end.dropped, one(gear.map((item) => item.id)));
+        assert.deepEqual(end.items, end.dropped);
+        const counts = { ...due, ...Object.fromEntries(gear.map((item) => [item.id, 0])) };
+        assert.deepEqual(end.profile.drop_misses, counts);
+        assert.deepEqual(end.profile.boss_wins, one(bosses.map((boss) => boss.floor)));
+        assertNothingLost(start, end, results);
+        const told = results.flatMap(({ message }) => message.more ?? []);
+        assert.equal(told.filter(({ key }) => key === "log.drop.new").length, gear.length);
+      }
     }
   });
 
@@ -898,7 +903,7 @@ describe("gear", { concurrency: false }, () => {
     for (const item of GEAR.filter(({ floor }) => floor > 1)) {
       const player = await newPlayer({
         ...atLevel(60),
-        cash: 99999,
+        cash: 999_999,
         floor_unlocked: item.floor,
         boss_wins: beaten(item.floor - 1),
       });
@@ -906,8 +911,8 @@ describe("gear", { concurrency: false }, () => {
       let start = await saved(player);
       const claim = { boss_wins: { [item.floor]: 1 }, floor: 1 };
       const refused = await act(player, "buyItem", item.id, claim);
-      assert.equal(refused.message.key, "err.gearFloor");
-      assert.equal(refused.message.params.floor, item.floor);
+      assert.equal(refused.message.key, item.sold ? "err.gearFloor" : "err.itemMissing");
+      if (item.sold) assert.equal(refused.message.params.floor, item.floor);
       assert.deepEqual(await saved(player), start);
 
       check(await admin.from("player_inventory").insert(row));
@@ -915,12 +920,16 @@ describe("gear", { concurrency: false }, () => {
       assert.equal((await act(player, "equipItem", item.id, claim)).message.key, "err.gearFloor");
       assert.deepEqual(await saved(player), start);
 
-      check(await admin.from("player_inventory").delete().eq("user_id", player.id));
       check(await admin.from("profiles").update({ boss_wins: beaten(item.floor) }).eq("id", player.id));
-      assert.equal((await act(player, "buyItem", item.id)).ok, true, item.slug);
+      if (item.sold) {
+        check(await admin.from("player_inventory").delete().eq("user_id", player.id));
+        assert.equal((await act(player, "buyItem", item.id)).ok, true, item.slug);
+      } else {
+        assert.equal((await act(player, "buyItem", item.id)).message.key, "err.itemMissing", item.slug);
+      }
       assert.equal((await act(player, "equipItem", item.id)).ok, true, item.slug);
       const end = await saved(player);
-      assert.equal(end.profile.cash, 99999 - item.price);
+      assert.equal(end.profile.cash, 999_999 - (item.sold ? item.price : 0));
       assert.equal(end.profile[`equipped_${item.kind}_id`], item.id);
       assert.equal(end.dropped[item.id], 0);
     }
@@ -946,6 +955,97 @@ describe("gear", { concurrency: false }, () => {
     }
   });
 
+  /** Fights Floor 1 again and again in this piece, without the wait, until `done`. */
+  async function fightIn(slug, stats, done) {
+    const item = GEAR.find((known) => known.slug === slug);
+    const slot = `equipped_${item.kind}_id`;
+    const player = await newPlayer({ ...stats, boss_wins: { [item.floor]: 1 }, [slot]: item.id });
+    const again = async () => {
+      const ready = { energy: 100, life: 100, boss_ready_at: {}, hospital_until: null, ...stats };
+      check(await admin.from("profiles").update(ready).eq("id", player.id));
+      const start = await saved(player);
+      const result = await act(player, "fightBoss", 1);
+      const end = await saved(player);
+      assertNothingLost(start, end, [result]);
+      return { player, start, result, end, item, again };
+    };
+    for (let round = 0; round < 300; round += 1) {
+      const fight = await again();
+      if (done(fight.result)) return fight;
+    }
+    return assert.fail(`${slug} never did anything`);
+  }
+  const says = (key) => ({ message }) => (message.more ?? []).some((part) => part.key === key);
+
+  test("the delete button can end in HR Detention, which holds", async () => {
+    const { player, result, end } = await fightIn("delete-database", strong, says("log.gear.detention"));
+    assert.equal(result.success, true);
+    const left = Date.parse(end.profile.jail_until) - Date.now();
+    assert.ok(left > 590_000 && left <= 601_000);
+    assert.equal((await act(player, "fightBoss", 1)).message.key, "err.jail");
+  });
+
+  test("the parachute pays once a day, however often it opens", async () => {
+    const opened = ({ fight }) => fight.turns.some(({ word }) => word === "revived");
+    const first = await fightIn("golden-parachute", { life: 1 }, opened);
+    assert.ok(says("log.gear.payout")(first.result));
+    assert.ok(first.end.profile.cash >= first.start.profile.cash + first.item.effects.payout);
+    assert.ok(first.end.profile.payout_day);
+    let openedAgain = 0;
+    for (let round = 0; round < 100 && openedAgain < 3; round += 1) {
+      const { result, end } = await first.again();
+      assert.ok(!says("log.gear.payout")(result));
+      assert.equal(end.profile.payout_day, first.end.profile.payout_day);
+      openedAgain += opened(result) ? 1 : 0;
+    }
+    assert.equal(openedAgain, 3);
+  });
+
+  test("Finance keeps what it took when the player loses", async () => {
+    let robbed = 0;
+    for (let round = 0; round < 10; round += 1) {
+      const player = await newPlayer({ cash: 20_000, floor_unlocked: 6, life: 900, life_max: 900 });
+      const start = await saved(player);
+      const result = await act(player, "fightBoss", 6);
+      const end = await saved(player);
+      assert.equal(result.success, false);
+      assertNothingLost(start, end, [result]);
+      const told = result.message.more.find((part) => part.key === "log.boss.stolen");
+      assert.equal(start.profile.cash - end.profile.cash, told?.params.cash ?? 0);
+      robbed += told ? 1 : 0;
+    }
+    assert.ok(robbed > 0, "nothing was stolen, so nothing was tested");
+  });
+
+  test("a floor that opens later is unlocked by the next win below it, without a demotion", async () => {
+    const title = BOSSES.at(-1).job_title;
+    const player = await newPlayer({
+      ...strong,
+      floor_unlocked: 5,
+      boss_wins: beaten(5),
+      job_title: title,
+    });
+    const result = await act(player, "fightBoss", 5);
+    assert.equal(result.effects.cash, BOSSES[4].repeat_cash_reward);
+    assert.ok(says("log.boss.unlock")(result));
+    const { profile } = await saved(player);
+    assert.deepEqual([profile.floor_unlocked, profile.job_title], [6, title]);
+    assert.equal((await act(player, "fightBoss", 6)).effects.cash, BOSSES[5].cash_reward);
+    const after = (await saved(player)).profile;
+    assert.deepEqual([after.floor_unlocked, after.job_title], [7, title]);
+  });
+
+  test("players can only read the part of the catalog an older server can show", async () => {
+    const { client } = await newPlayer();
+    const read = async (table) => check(await client.from(table).select("id, floor"));
+    assert.deepEqual((await read("bosses")).map(({ floor }) => floor).sort(), [1, 2, 3, 4, 5]);
+    const items = await read("items");
+    assert.deepEqual(
+      items.map(({ id }) => id).sort((a, b) => a - b),
+      ITEMS.filter(({ floor }) => floor === null || floor <= 5).map(({ id }) => id),
+    );
+  });
+
   test("upgrade.sql moves the gear and wins of existing players once", async () => {
     const [keyboard, headphones] = OLD;
     const title = BOSSES.at(-1).job_title;
@@ -963,6 +1063,9 @@ describe("gear", { concurrency: false }, () => {
     const legend = await newPlayer({ floor_unlocked: 5, job_title: title, ...worn });
     const starter = await newPlayer({ equipped_weapon_id: STAPLER });
     const counted = await newPlayer({ floor_unlocked: 3, boss_wins: { 1: 7, 2: 4 } });
+    // Beat Floor 5 after it stopped giving away the CEO's title.
+    const manager = await newPlayer({ floor_unlocked: 5, boss_wins: beaten(5), job_title: BOSSES[4].job_title });
+    const champion = await newPlayer({ floor_unlocked: 10, boss_wins: beaten(10), job_title: title });
     for (const player of [early, later, legend]) await owns(player, both);
     await owns(starter, [[STAPLER, 1]]);
 
@@ -972,7 +1075,7 @@ describe("gear", { concurrency: false }, () => {
     upgrade();
 
     const slots = ({ profile }) => [profile.equipped_weapon_id, profile.equipped_armor_id];
-    const all = [early, later, legend, starter, counted];
+    const all = [early, later, legend, starter, counted, manager, champion];
     const after = await Promise.all(all.map(saved));
     const [first, second, third, fourth, fifth] = after;
     assert.deepEqual(slots(first), [keyboard.id, headphones.id]);
@@ -996,6 +1099,12 @@ describe("gear", { concurrency: false }, () => {
     assert.deepEqual([slots(fourth), fourth.items], [[STAPLER, null], { [STAPLER]: 1 }]);
     assert.deepEqual(fourth.profile.boss_wins, {});
     assert.deepEqual(fifth.profile.boss_wins, { 1: 7, 2: 4 });
+
+    // Whoever beat the old Floor 5 goes on to Floor 6 with a Floor 10 they have not beaten yet.
+    assert.deepEqual(after.map(({ profile }) => profile.floor_unlocked), [4, 5, 6, 1, 3, 6, 10]);
+    assert.deepEqual(third.profile.job_title, title);
+    assert.deepEqual(after[5].profile.boss_wins, beaten(5));
+    assert.deepEqual(after[6].profile.boss_wins, beaten(10));
 
     upgrade();
     assert.deepEqual(await Promise.all(all.map(saved)), after);
