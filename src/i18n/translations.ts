@@ -469,7 +469,7 @@ const en = {
   "log.escape.jail": "You are out of HR Detention.",
   "log.gear.equip": "Equipped {item}.",
   "log.drop.new": "Dropped: {item} ({rarity}).",
-  "log.drop.spare": "Dropped another {item} ({rarity}). Kept as a spare.",
+  "log.drop.spare": "Dropped again: {item} ({rarity}). Kept as a spare.",
   "log.gear.replaced": "Your {old} is now the {item}.",
   "log.gear.payout": "Your severance paid out ${cash}.",
   "log.gear.detention": "Someone noticed the missing database. HR Detention for {min} min.",
