@@ -17,6 +17,10 @@ export { equippedBonuses };
 const PROFILE_COLUMNS =
   "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at";
 
+function dbError(error: { message: string; hint?: string | null }): Error {
+  return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
+}
+
 function bathroomRemaining(profile: Profile, now: number): number {
   if (!profile.bathroom_ready_at) return 0;
   const ready = Date.parse(profile.bathroom_ready_at);
@@ -49,7 +53,7 @@ async function ensureProfile(userId: string, email: string | undefined, username
     { onConflict: "id", ignoreDuplicates: true },
   );
   if (error) {
-    throw new Error(error.message);
+    throw dbError(error);
   }
 }
 
@@ -75,7 +79,7 @@ export async function persistRegen(profile: Profile): Promise<Profile> {
     })
     .eq("id", profile.id);
 
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
   return regen.profile;
 }
 
@@ -186,7 +190,7 @@ export async function loadMutablePlayer(userId: string) {
     .eq("id", userId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
   if (!profile) throw new Error("Profile not found.");
 
   const regenerated = await persistRegen(profile as Profile);
@@ -274,7 +278,7 @@ export async function saveProfile(profile: Profile): Promise<void> {
       updated_at: new Date().toISOString(),
     })
     .eq("id", profile.id);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
 }
 
 export function inventoryQty(inventory: InventoryRow[], itemId: number): number {
@@ -300,5 +304,5 @@ export async function addInventory(
     item_id: itemId,
     quantity: next,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
 }

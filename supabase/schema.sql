@@ -171,6 +171,15 @@ grant select on public.profiles to authenticated;
 grant select on public.player_inventory to authenticated;
 grant select on public.action_logs to authenticated;
 
+-- service_role bypasses RLS but still needs table grants. New Supabase
+-- projects (and tables created after 2026-10-30) do not grant these by default.
+grant select, insert, update, delete on public.items to service_role;
+grant select, insert, update, delete on public.bosses to service_role;
+grant select, insert, update, delete on public.profiles to service_role;
+grant select, insert, update, delete on public.player_inventory to service_role;
+grant select, insert, update, delete on public.action_logs to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
 -- Seed items
 insert into public.items (
   id, slug, name, name_zh, kind, price, description,

@@ -12,7 +12,7 @@ The click loop (crimes, training, shop, boss fights) runs in Next.js Server Acti
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `NEXT_PUBLIC_SITE_URL` (`http://localhost:3000` locally)
    - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
-3. In the Supabase SQL editor, run `supabase/schema.sql`.
+3. In the Supabase SQL editor, run `supabase/schema.sql`. That file grants `authenticated` read access and `service_role` write access. New Supabase projects do not grant Data API privileges automatically; without the `service_role` grants, crimes, training, fights, and the shop fail with `permission denied for table profiles`. If an older copy of `schema.sql` was already applied, also run `supabase/service-role-grants.sql`.
 4. Install and start:
 
 ```bash
@@ -42,7 +42,8 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - RLS lets a signed-in player **read** their own profile, inventory, and logs, plus the item/boss catalogs.
 - Clients cannot insert/update/delete those tables. Cash, bars, inventory, and fight results are not writable from the browser.
 - Server Actions call `auth.getUser()` with the cookie session, then write with `SUPABASE_SERVICE_ROLE_KEY`.
-- `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code.
+- `service_role` bypasses RLS but still needs explicit table grants in `schema.sql`.
+- `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code. Use the `service_role` secret, not the anon key.
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation.
 
 ## Languages
@@ -64,6 +65,8 @@ Set the same env vars in the Vercel project:
 - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
 
 Add the Vercel `/auth/callback` URL to the Supabase Auth redirect allow list.
+
+If dashboard buttons return `permission denied for table …`, re-run `supabase/service-role-grants.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
 
 ## Scripts
 

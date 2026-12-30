@@ -34,11 +34,31 @@ export async function createClient() {
   });
 }
 
+function readJwtRole(token: string): string | undefined {
+  const parts = token.split(".");
+  if (parts.length < 2) return undefined;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString("utf8"),
+    ) as { role?: unknown };
+    return typeof payload.role === "string" ? payload.role : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createServiceClient() {
   const url = getSupabaseUrl();
   const key = getServiceRoleKey();
   if (!url || !key) {
     throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured.");
+  }
+
+  const role = readJwtRole(key);
+  if (role && role !== "service_role") {
+    throw new Error(
+      `SUPABASE_SERVICE_ROLE_KEY has role "${role}", not service_role. Paste the service_role secret from Supabase.`,
+    );
   }
 
   return createSupabaseClient(url, key, {
