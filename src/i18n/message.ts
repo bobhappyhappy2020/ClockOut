@@ -1,3 +1,4 @@
+import { formatNumber } from "@/i18n/number";
 import { translations, type Lang, type MessageKey } from "@/i18n/translations";
 
 export type { Lang, MessageKey };
@@ -27,9 +28,11 @@ export function isMessageKey(value: unknown): value is MessageKey {
 export function translate(lang: Lang, key: MessageKey, params?: Params): string {
   const template: string = translations[lang][key];
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
-    Object.hasOwn(params, name) ? String(params[name]) : whole,
-  );
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => {
+    if (!Object.hasOwn(params, name)) return whole;
+    const value = params[name];
+    return typeof value === "number" ? formatNumber(value) : String(value);
+  });
 }
 
 export function renderMessage(lang: Lang, message: Message): string {

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { trainStat } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { useLanguage } from "@/components/language-provider";
+import { formatNumber } from "@/i18n/number";
 import { lockReason } from "@/lib/lock-reason";
 import type { Tone } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
@@ -65,8 +66,8 @@ function TrainCard({
           <small className="muted">{t(`stat.${stat}.abbr`)}</small>
         </h2>
         <span className={`digits text-3xl tone-${tone}`}>
-          {value}
-          {extra ? <small> +{extra}</small> : null}
+          {formatNumber(value)}
+          {extra ? <small> +{formatNumber(extra)}</small> : null}
         </span>
       </header>
       <p className="card-blurb">{t(`stat.${stat}.blurb`)}</p>

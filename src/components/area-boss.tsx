@@ -4,6 +4,7 @@ import { fightBoss } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
+import { formatNumber } from "@/i18n/number";
 import { lockReason } from "@/lib/lock-reason";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { bossName, jobTitle } from "@/i18n/message";
@@ -73,7 +74,7 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
               {stats.map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
-                  <dd className="digits">{value}</dd>
+                  <dd className="digits">{formatNumber(value)}</dd>
                 </div>
               ))}
             </dl>

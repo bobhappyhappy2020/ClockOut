@@ -8,6 +8,7 @@ import { PixelIcon } from "@/components/pixel-icons";
 import { SettingsButton } from "@/components/settings-modal";
 import { Vitals } from "@/components/vitals";
 import { jobTitle } from "@/i18n/message";
+import { formatNumber } from "@/i18n/number";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 function ClockOutButton() {
@@ -35,7 +36,7 @@ export function Hud({ game }: { game: LiveSnapshot }) {
           <span className="chip chip-yellow">
             <PixelIcon name="cash" size={18} />
             <span className="sr-only">{t("hud.cash")}</span>
-            <span className="digits">${profile.cash}</span>
+            <span className="digits">${formatNumber(profile.cash)}</span>
           </span>
           <span className="chip">
             {t("hud.level", { level: profile.level })} · {jobTitle(lang, profile.job_title)}
