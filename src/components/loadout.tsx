@@ -2,8 +2,8 @@
 
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
-import { itemName } from "@/i18n/message";
 import { formatNumber } from "@/i18n/number";
+import { itemName } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/bonuses";
 import type { GameSnapshot, Item } from "@/lib/types";
 

@@ -3,11 +3,11 @@
 import { takeBathroomBreak } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { useLanguage } from "@/components/language-provider";
+import { formatNumber } from "@/i18n/number";
 import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import { PlayerBadge } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
-import { formatNumber } from "@/i18n/number";
 import { equippedBonuses } from "@/lib/bonuses";
 import { formatMs } from "@/lib/format-ms";
 import { BATHROOM_COOLDOWN_MS, BATHROOM_HAPPY } from "@/lib/regen";
