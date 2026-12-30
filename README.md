@@ -79,6 +79,8 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 
 The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
 
+Gaining a level raises all four maximums and fills all four bars. `takeTurn` does this after the action's own costs, for every action, so an action only has to add the XP. It never ends the Burnout Ward or HR Detention.
+
 ## Slack Off
 
 The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers that unlock by level. The page and the server share that file, but only the server decides: it checks the level and makes every roll. Each action needs `name`, `blurb`, `success`, `fail` and `caught` text in both languages, and a sprite with the same id. When you remove an action, keep its name in the dictionary so old memos stay readable.

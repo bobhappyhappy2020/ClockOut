@@ -280,6 +280,7 @@ const en = {
   "pop.error": "FAILED",
   "pop.equipped": "EQUIPPED",
 
+  "level.refill": "All four bars are full.",
   "level.title": "Level up! You are L{level}",
   "level.body": "Coffee +{energy}, Audacity +{nerve}, Happy +{happy} and Mental Health +{life} max.",
 
@@ -687,6 +688,7 @@ const zh: Record<MessageKey, string> = {
   "pop.error": "失败",
   "pop.equipped": "已装备",
 
+  "level.refill": "四项状态全部回满。",
   "level.title": "升级！你现在 {level} 级",
   "level.body": "上限提升：精力 +{energy}，摸鱼值 +{nerve}，快乐 +{happy}，心态 +{life}。",
 

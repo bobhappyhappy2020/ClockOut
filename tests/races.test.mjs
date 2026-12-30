@@ -456,6 +456,103 @@ describe("Slack Off", () => {
   });
 });
 
+describe("levelling up", { concurrency: false }, () => {
+  const drained = { energy: 60, nerve: 9, happy: 7, life: 40 };
+  const maxAt = (level) => [95 + 5 * level, 14 + level, 98 + 2 * level, 95 + 5 * level];
+  const bars = ({ energy, nerve, happy, life }) => [energy, nerve, happy, life];
+  const maxes = (p) => [p.energy_max, p.nerve_max, p.happy_max, p.life_max];
+  const memos = async (player) =>
+    check(await admin.from("action_logs").select("message").eq("user_id", player.id)).map(
+      ({ message }) => JSON.parse(message),
+    );
+
+  function assertFull(profile, level) {
+    assert.equal(profile.level, level);
+    assert.deepEqual(maxes(profile), maxAt(level));
+    assert.deepEqual(bars(profile), maxAt(level));
+  }
+
+  /** Tries with fresh players until the dice let one win. */
+  async function win(changes, name, arg) {
+    for (let round = 0; round < 20; round += 1) {
+      const player = await newPlayer(changes);
+      const start = await saved(player);
+      const result = await act(player, name, arg);
+      assert.equal(result.ok, true);
+      if (result.success) return { player, start, result, end: await saved(player) };
+    }
+    return assert.fail(`${name} never succeeded`);
+  }
+
+  test("a crime that lands on the exact XP fills every bar, and the memo says so", async () => {
+    const { player, start, result, end } = await win({ ...drained, xp: 72 }, "commitCrime", "fake-busy");
+    assert.equal(end.profile.xp, 80);
+    assertFull(end.profile, 2);
+    assertNothingLost(start, end, [result]);
+    const [memo] = await memos(player);
+    assert.deepEqual(memo, result.message);
+    assert.deepEqual(memo.more.slice(-2), [
+      { key: "log.levelUp", params: { level: 2 } },
+      { key: "level.refill" },
+    ]);
+  });
+
+  test("one XP short changes only what the action changes", async () => {
+    const { result, end } = await win({ ...drained, xp: 71 }, "commitCrime", "fake-busy");
+    assert.equal(end.profile.level, 1);
+    assert.deepEqual(bars(end.profile), [60, 7, 7, 40]);
+    assert.equal(result.effects.levelUp, undefined);
+    assert.equal(result.message.more.length, 1);
+  });
+
+  test("a boss worth several levels fills to the last one, after the fight's costs", async () => {
+    const strong = { strength: 400, defense: 400, speed: 400, dexterity: 400, floor_unlocked: 5 };
+    const { start, result, end } = await win({ ...drained, ...strong }, "fightBoss", 5);
+    assert.equal(end.profile.xp, 350);
+    assertFull(end.profile, 5);
+    assert.deepEqual(result.effects.levelUp, { level: 5, energy: 20, nerve: 4, happy: 8, life: 20 });
+    assertNothingLost(start, end, [result]);
+  });
+
+  test("parallel actions around a level up refill once and lose nothing", async () => {
+    let levelled = 0;
+    for (let round = 0; round < 15; round += 1) {
+      const player = await newPlayer({ ...drained, xp: 76 });
+      const start = await saved(player);
+      const results = await Promise.all([
+        ...["poop-break", "poop-break", "fake-busy"].map((id) => act(player, "commitCrime", id)),
+        act(player, "trainStat", "strength"),
+        act(player, "takeBathroomBreak"),
+      ]);
+      const end = await saved(player);
+      assertNothingLost(start, end, results);
+      const ups = results.filter((result) => result.effects?.levelUp);
+      assert.equal(ups.length, end.profile.level - 1);
+      assert.equal(end.profile.level, 1 + Math.floor(end.profile.xp / 80));
+      assert.deepEqual(maxes(end.profile), maxAt(end.profile.level));
+      const told = (await memos(player)).filter((memo) =>
+        memo.more?.some((part) => part.key === "level.refill"),
+      );
+      assert.equal(told.length, ups.length);
+      levelled += ups.length;
+    }
+    assert.ok(levelled > 0, "nobody levelled up, so nothing was tested");
+  });
+
+  test("any action pays out a level that is due, without ending a lockout", async () => {
+    for (const field of ["hospital_until", "jail_until"]) {
+      const until = soon();
+      const player = await newPlayer({ ...drained, xp: 160, [field]: until });
+      const result = await act(player, "takeBathroomBreak");
+      const end = await saved(player);
+      assertFull(end.profile, 3);
+      assert.equal(Date.parse(end.profile[field]), Date.parse(until));
+      assert.equal(result.effects.freed, undefined);
+      assert.equal((await act(player, "trainStat", "speed")).ok, false);
+    }
+  });
+});
+
 describe("saving", () => {
   const commit = (client, player, changes = {}) =>
     client.rpc("commit_action", {

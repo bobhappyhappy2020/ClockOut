@@ -1,7 +1,7 @@
 import { encodeMessage, type Message } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
-import { applyRegen, clamp, levelFromXp } from "@/lib/regen";
+import { applyRegen } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type {
   ActionLog,
@@ -217,26 +217,6 @@ export function blockedByStatus({
   if (hospitalActive) return { key: "err.hospital" };
   if (jailActive) return { key: "err.jail" };
   return null;
-}
-
-export function applyLevelUps(profile: Profile): { profile: Profile; leveled: number } {
-  const nextLevel = levelFromXp(profile.xp);
-  if (nextLevel <= profile.level) {
-    return { profile, leveled: 0 };
-  }
-  const gained = nextLevel - profile.level;
-  const updated: Profile = {
-    ...profile,
-    level: nextLevel,
-    energy_max: profile.energy_max + gained * 5,
-    nerve_max: profile.nerve_max + gained,
-    happy_max: profile.happy_max + gained * 2,
-    life_max: profile.life_max + gained * 5,
-    energy: clamp(profile.energy + gained * 5, 0, profile.energy_max + gained * 5),
-    nerve: clamp(profile.nerve + gained, 0, profile.nerve_max + gained),
-    life: clamp(profile.life + gained * 5, 0, profile.life_max + gained * 5),
-  };
-  return { profile: updated, leveled: gained };
 }
 
 /**

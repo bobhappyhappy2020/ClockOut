@@ -10,7 +10,6 @@ import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
 import {
   type Player,
-  applyLevelUps,
   blockedByStatus,
   commitAction,
   equippedBonuses,
@@ -29,7 +28,7 @@ import {
   planEscape,
   purchaseRefusal,
 } from "@/lib/items";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, clamp, spendBar } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, clamp, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -68,7 +67,8 @@ function refuse(
  * Runs one action from start to finish: load the player, let `play` change the
  * profile in memory, then save everything at once. If another request saved
  * first, the unsaved result is thrown away and the action starts again from the
- * fresh row, so `play` must not write anything itself.
+ * fresh row, so `play` must not write anything itself. It only adds the XP:
+ * levels are worked out here.
  */
 async function takeTurn(
   fallback: MessageKey,
@@ -90,7 +90,8 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, message, success, item, effects, fight } = turn;
+      const { kind, success, item, effects, fight } = turn;
+      const message = withLevelUp(turn.message, player.profile);
       if (await commitAction(player.profile, kind, message, item)) {
         revalidatePath("/");
         return {
@@ -116,8 +117,14 @@ function namedBoss(boss: Boss) {
   return named("boss", `boss.${boss.floor}.name`, boss.name);
 }
 
-function levelUpNote(leveled: number, level: number): Message[] {
-  return leveled ? [{ key: "log.levelUp", params: { level } }] : [];
+/** Applies any level-up, after everything the action itself did, and adds it to the memo. */
+function withLevelUp(message: Message, profile: Player["profile"]): Message {
+  if (!applyLevelUps(profile)) return message;
+  const note: Message[] = [
+    { key: "log.levelUp", params: { level: profile.level } },
+    { key: "level.refill" },
+  ];
+  return { ...message, more: [...(message.more ?? []), ...note] };
 }
 
 export async function signOutAction() {
@@ -148,17 +155,12 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       const cash = rollRange(crime.cashMin, crime.cashMax);
       profile.cash += cash;
       profile.xp += crime.xp;
-      const leveled = applyLevelUps(profile);
-      Object.assign(profile, leveled.profile);
       return {
         kind: "crime",
         success: true,
         message: {
           key: `crime.${crime.id}.success`,
-          more: [
-            { key: "log.crime.gain", params: { cash, xp: crime.xp } },
-            ...levelUpNote(leveled.leveled, profile.level),
-          ],
+          more: [{ key: "log.crime.gain", params: { cash, xp: crime.xp } }],
         },
       };
     }
@@ -267,8 +269,6 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       profile.job_title = boss.job_title;
       if (floor < 5) profile.floor_unlocked = floor + 1;
     }
-    const leveled = applyLevelUps(profile);
-    Object.assign(profile, leveled.profile);
     const unlock: Message[] =
       firstClear && floor < 5 ? [{ key: "log.boss.unlock", params: { floor: floor + 1 } }] : [];
     const { params, refs } = namedBoss(boss);
@@ -279,7 +279,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         key: "log.boss.win",
         params: { ...params, cash: boss.cash_reward, xp: boss.xp_reward },
         refs,
-        more: [...unlock, ...levelUpNote(leveled.leveled, profile.level)],
+        more: unlock,
       },
       fight,
     };

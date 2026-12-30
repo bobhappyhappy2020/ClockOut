@@ -87,6 +87,22 @@ export function levelFromXp(xp: number): number {
   return 1 + Math.floor(Math.max(0, xp) / XP_PER_LEVEL);
 }
 
+/**
+ * Raises the level to match the XP and fills all four bars to their new maximum.
+ * Returns how many levels were gained. Lockouts are left alone, and so are the
+ * refill timers: `spendBar` starts them when a full bar is next spent.
+ */
+export function applyLevelUps(profile: RegeneratingProfile & { xp: number; level: number }): number {
+  const gained = levelFromXp(profile.xp) - profile.level;
+  if (gained <= 0) return 0;
+  profile.level += gained;
+  profile.energy = profile.energy_max += gained * 5;
+  profile.nerve = profile.nerve_max += gained;
+  profile.happy = profile.happy_max += gained * 2;
+  profile.life = profile.life_max += gained * 5;
+  return gained;
+}
+
 export function applyRegen<T extends RegeneratingProfile>(
   profile: T,
   now = Date.now(),
