@@ -72,10 +72,14 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 |---|---|---|
 | Coffee / Sanity | +1 every 2 minutes | |
 | Audacity | +1 every 5 minutes | |
-| Mental Health | +1 every 6 minutes | Paused in the Burnout Ward. Slower than risky crimes drain it, so burnout still matters. |
+| Mental Health | +1 every 6 minutes | Paused in the Burnout Ward. Slower than High Level crimes drain it, so burnout still matters. |
 | Morale | Snacks and breaks only | |
 
 The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
+
+## Slack Off
+
+The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers that unlock by level. The page and the server share that file, but only the server decides: it checks the level and makes every roll. Each action needs `name`, `blurb`, `success`, `fail` and `caught` text in both languages, and a sprite with the same id. When you remove an action, keep its name in the dictionary so old memos stay readable.
 
 ## Languages
 
@@ -113,7 +117,7 @@ npm test
 
 `npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
 
-`npm run test:races` fires parallel requests at the real Server Actions. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+`npm run test:races` fires parallel requests at the real Server Actions, and checks that locked Slack Off actions are refused. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
 
 ```bash
 npx supabase@3.8.0 start --workdir tests

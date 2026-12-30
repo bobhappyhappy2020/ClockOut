@@ -6,7 +6,7 @@ import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
 import { resolveFight } from "@/lib/combat";
 import { TRAIN_COST, fightCost } from "@/lib/costs";
-import { getCrime } from "@/lib/crimes";
+import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
 import {
   type Player,
@@ -133,18 +133,18 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
     if (!crime) return refuse("err.unknownCrime");
     const blocked = blockedByStatus(player);
     if (blocked) return { refused: blocked };
+    if (profile.level < crime.minLevel) {
+      return refuse(
+        "err.crimeLevel",
+        { level: crime.minLevel },
+        { crime: `crime.${crime.id}.name` },
+      );
+    }
     if (profile.nerve < crime.nerveCost) return refuse("err.nerve");
 
     spendBar(profile, "nerve", crime.nerveCost, now);
 
-    const chance = clamp(
-      crime.successChance + Math.floor(profile.dexterity / 8) + Math.floor(profile.nerve_max / 10),
-      12,
-      95,
-    );
-    const refs = { crime: `crime.${crime.id}.name` };
-
-    if (rollPercent() <= chance) {
+    if (rollPercent() <= crimeChance(crime, profile)) {
       const cash = rollRange(crime.cashMin, crime.cashMax);
       profile.cash += cash;
       profile.xp += crime.xp;
@@ -154,27 +154,30 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
         kind: "crime",
         success: true,
         message: {
-          key: "log.crime.success",
-          params: { chance, cash, xp: crime.xp },
-          refs,
-          more: levelUpNote(leveled.leveled, profile.level),
+          key: `crime.${crime.id}.success`,
+          more: [
+            { key: "log.crime.gain", params: { cash, xp: crime.xp } },
+            ...levelUpNote(leveled.leveled, profile.level),
+          ],
         },
       };
     }
 
     spendBar(profile, "life", crime.failLife, now);
-    const more: Message[] = [];
+    const more: Message[] = [{ key: "log.crime.loss", params: { life: crime.failLife } }];
+    let ending: "fail" | "caught" = "fail";
     if (profile.life <= 0) {
       profile.hospital_until = new Date(now + HOSPITAL_MS).toISOString();
       more.push({ key: "log.crime.burnout" });
-    } else if (crime.jailChance > 0 && rollPercent() <= crime.jailChance) {
+    } else if (rollPercent() <= crime.jailChance) {
+      ending = "caught";
       profile.jail_until = new Date(now + crime.jailMs).toISOString();
-      more.push({ key: "log.crime.pip" });
+      more.push({ key: "log.crime.detained", params: { min: crime.jailMs / 60_000 } });
     }
     return {
       kind: "crime",
       success: false,
-      message: { key: "log.crime.fail", params: { chance, life: crime.failLife }, refs, more },
+      message: { key: `crime.${crime.id}.${ending}`, more },
     };
   });
 }

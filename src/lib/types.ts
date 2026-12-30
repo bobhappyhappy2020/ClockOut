@@ -85,17 +85,23 @@ export type ActionLog = {
   created_at: string;
 };
 
+export type CrimeTier = "low" | "mid" | "high";
+
 export type CrimeDef = {
   id: string;
-  tier: number;
+  tier: CrimeTier;
+  /** The player level that unlocks it. The server refuses anyone below it. */
+  minLevel: number;
   nerveCost: number;
+  /** Before the bonus from Excel Mastery and maximum Audacity. See `crimeChance`. */
   successChance: number;
   cashMin: number;
   cashMax: number;
   xp: number;
+  failLife: number;
+  /** Rolled only after a failure. */
   jailChance: number;
   jailMs: number;
-  failLife: number;
 };
 
 export type TrainStat = "strength" | "defense" | "speed" | "dexterity";
