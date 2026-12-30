@@ -70,10 +70,20 @@ alter table public.items
   add column if not exists sold boolean not null default true,
   add column if not exists replaced_by integer references public.items (id);
 
--- How many of the copies came from bosses. The rest were bought or given.
+-- dropped: how many of the copies came from bosses. The rest were bought or given.
+-- upgrades: how often the copy that is kept was upgraded. Each one used up a spare.
 alter table public.player_inventory
   add column if not exists dropped integer not null default 0
-    check (dropped between 0 and quantity);
+    check (dropped between 0 and quantity),
+  add column if not exists upgrades integer not null default 0 check (upgrades >= 0);
+
+-- perk: something to use that only came with upgrades and loot. valuable: only good
+-- for selling. The game that is live until the deploy does not know these kinds, so
+-- it neither shows nor uses them.
+alter table public.items
+  drop constraint if exists items_kind_check,
+  add constraint items_kind_check
+    check (kind in ('consumable', 'weapon', 'armor', 'perk', 'valuable'));
 
 -- 3. Saving.
 
@@ -100,7 +110,8 @@ create trigger on_profile_update
 -- when the player changed after p_version was read. The caller then starts the
 -- action again from the fresh row.
 -- p_items: [{"item": 11, "delta": 1, "dropped": 1}, ...]. `dropped` is how many of
--- the added copies came from a boss.
+-- the added copies came from a boss. A change that takes copies away takes bought
+-- ones first, and "upgraded": 1 on it means they went into the copy that is left.
 create or replace function public.commit_action(
   p_user uuid,
   p_version bigint,
@@ -172,8 +183,9 @@ begin
   where id = p_user;
 
   for change in
-    select x.item, x.delta, coalesce(x.dropped, 0) as dropped
-    from jsonb_to_recordset(p_items) as x (item integer, delta integer, dropped integer)
+    select x.item, x.delta, coalesce(x.dropped, 0) as dropped, coalesce(x.upgraded, 0) as upgraded
+    from jsonb_to_recordset(p_items)
+      as x (item integer, delta integer, dropped integer, upgraded integer)
   loop
     if change.delta > 0 then
       insert into public.player_inventory as i (user_id, item_id, quantity, dropped)
@@ -184,7 +196,8 @@ begin
     else
       update public.player_inventory set
         quantity = quantity + change.delta,
-        dropped = least(dropped, quantity + change.delta)
+        dropped = least(dropped, quantity + change.delta),
+        upgrades = upgrades + change.upgraded
       where user_id = p_user and item_id = change.item and quantity >= -change.delta;
       if not found then
         raise exception 'Player does not have item %.', change.item;
@@ -434,10 +447,27 @@ insert into public.items (
    'Falling has never paid this well.', 0, 240, 40, 0, 10, 'mythic', '{"revive": 0.3, "payout": 500}', false)
 on conflict (id) do nothing;
 
--- 9. Whoever beat the CEO while he was on Floor 5 has beaten that floor. They keep
---    their title and go on to Floor 6. Then wins from before they were counted,
---    and the new version for owners of the old keyboard or headphones who have
---    already beaten Floor 4 or 5.
+-- 9. Loot from the higher floors. The watch has the price of a real one, and sells
+--    for the same small share of it as spare gear.
+
+insert into public.items (
+  id, slug, name, name_zh, kind, price, description,
+  energy_delta, floor, effects, sold
+) values
+  (29, 'painkillers', 'Painkillers', '止痛药', 'perk', 200,
+   'For headaches, deadlines and performance reviews.', 0, 5, '{"life": 0.4}', true),
+  (30, 'kopi-luwak', 'Kopi Luwak', '猫屎咖啡', 'perk', 0,
+   'The most expensive coffee in the building. Do not ask how it is made.', 60, 6, '{"drinks": 2}', false),
+  (31, 'bribery-hamper', 'Bribery Hamper', '贿赂礼篮', 'perk', 0,
+   'From a supplier who would like to stay one.', 0, 7, '{"happy": 1, "life": 0.5}', false),
+  (32, 'fake-watch', 'Fake Luxury Watch', '高仿名表', 'valuable', 8000,
+   'Ticks loudly. The second hand goes backwards.', 0, 8, '{}', false)
+on conflict (id) do nothing;
+
+-- 10. Whoever beat the CEO while he was on Floor 5 has beaten that floor. They keep
+--     their title and go on to Floor 6. Then wins from before they were counted,
+--     and the new version for owners of the old keyboard or headphones who have
+--     already beaten Floor 4 or 5.
 
 update public.profiles set floor_unlocked = 6
 where floor_unlocked = 5
@@ -478,3 +508,6 @@ where i.user_id = m.user_id and i.item_id = m.old_id;
 notify pgrst, 'reload schema';
 
 commit;
+
+-- The only result to look for. It is not shown if anything above failed.
+select 'Done. The database is up to date.' as result;

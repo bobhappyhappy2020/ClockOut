@@ -45,6 +45,7 @@ export function popupsFor(
   else if (effects.jailed) add("pink", "pop.pip");
   else if (result.success === false) add("pink", "pop.failed");
   if (effects.equipped) add("mint", "pop.equipped");
+  if (effects.upgraded) add("mint", "pop.upgraded");
   if (effects.cash && effects.cash > 0) add("yellow", "pop.cash", { n: effects.cash });
   if (effects.cash && effects.cash < 0) add("yellow", "pop.spend", { n: -effects.cash });
   if (effects.xp) add("blue", "pop.xp", { n: effects.xp });

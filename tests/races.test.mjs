@@ -76,6 +76,7 @@ async function saved(player) {
     profile,
     items: Object.fromEntries(rows.map((row) => [row.item_id, row.quantity])),
     dropped: Object.fromEntries(rows.map((row) => [row.item_id, row.dropped])),
+    upgrades: Object.fromEntries(rows.map((row) => [row.item_id, row.upgrades])),
     logs: logs.length,
   };
 }
@@ -100,6 +101,20 @@ async function act(player, name, ...args) {
 const times = (n, run) => Promise.all(Array.from({ length: n }, (_, index) => run(index)));
 const total = (results, field) =>
   results.reduce((sum, result) => sum + (result.effects?.[field] ?? 0), 0);
+
+const notes = (result, key) => (result.message.more ?? []).filter((part) => part.key === key);
+/** What a win paid, without any cash found as loot. */
+const reward = (result) =>
+  notes(result, "log.loot.cash").reduce((sum, { params }) => sum - params.cash, result.effects.cash);
+/** The loot the memos named, by item id. */
+function lootIn(results) {
+  const counts = {};
+  for (const { refs } of results.flatMap((result) => notes(result, "log.loot.item"))) {
+    const { id } = ITEMS.find((item) => refs.item === `item.${item.slug}.name`);
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  return counts;
+}
 
 /** What a player has after levelling up normally, with full Audacity. */
 const atLevel = (level) => ({
@@ -693,7 +708,7 @@ describe("limits", { concurrency: false }, () => {
       const results = await times(20, () => act(player, "fightBoss", 1));
       const end = await saved(player);
       assert.equal(only(results, "err.bossWait"), 1);
-      assert.equal(end.profile.cash, start.profile.cash + 90);
+      assert.equal(reward(results.find((result) => result.ok)), 90);
       assert.equal(end.profile.energy, 890);
       assert.ok(near(end.profile.boss_ready_at[1], inAnHour));
       assertNothingLost(start, end, results);
@@ -706,7 +721,7 @@ describe("limits", { concurrency: false }, () => {
     const player = await newPlayer({ ...strong, ...rested, ...atLevel(60) });
     for (const boss of bosses) {
       const first = await act(player, "fightBoss", boss.floor);
-      assert.equal(first.effects.cash, boss.cash_reward);
+      assert.equal(reward(first), boss.cash_reward);
       assert.equal(first.effects.xp, boss.xp_reward);
       const { profile } = await saved(player);
       assert.equal(profile.job_title, boss.job_title);
@@ -718,7 +733,7 @@ describe("limits", { concurrency: false }, () => {
     check(await admin.from("profiles").update({ boss_ready_at: { [bosses.length]: soon(-1) } }).eq("id", player.id));
     for (const boss of bosses.toReversed()) {
       const again = await act(player, "fightBoss", boss.floor);
-      assert.equal(again.effects.cash, boss.repeat_cash_reward);
+      assert.equal(reward(again), boss.repeat_cash_reward);
       assert.equal(again.effects.xp, boss.repeat_xp_reward);
     }
     const { profile } = await saved(player);
@@ -836,8 +851,8 @@ describe("gear", { concurrency: false }, () => {
       const results = await times(20, () => act(player, "fightBoss", 1));
       const end = await saved(player);
       assert.equal(results.filter((result) => result.ok).length, 1);
-      assert.deepEqual(end.items, one(ids));
-      assert.deepEqual(end.dropped, one(ids));
+      assert.deepEqual(end.items, { ...one(ids), ...lootIn(results.filter((result) => result.ok)) });
+      assert.deepEqual(end.dropped, end.items);
       assert.deepEqual(end.profile.boss_wins, { 1: 1 });
       assert.deepEqual(end.profile.drop_misses, { ...due, ...Object.fromEntries(ids.map((id) => [id, 0])) });
       assertNothingLost(start, end, results);
@@ -858,7 +873,7 @@ describe("gear", { concurrency: false }, () => {
         ]);
         const end = await saved(player);
         for (const { ok, message } of results) assert.ok(ok, message.key);
-        assert.deepEqual(end.dropped, one(gear.map((item) => item.id)));
+        assert.deepEqual(end.items, { ...one(gear.map((item) => item.id)), ...lootIn(results) });
         assert.deepEqual(end.items, end.dropped);
         const counts = { ...due, ...Object.fromEntries(gear.map((item) => [item.id, 0])) };
         assert.deepEqual(end.profile.drop_misses, counts);
@@ -1026,11 +1041,11 @@ describe("gear", { concurrency: false }, () => {
       job_title: title,
     });
     const result = await act(player, "fightBoss", 5);
-    assert.equal(result.effects.cash, BOSSES[4].repeat_cash_reward);
+    assert.equal(reward(result), BOSSES[4].repeat_cash_reward);
     assert.ok(says("log.boss.unlock")(result));
     const { profile } = await saved(player);
     assert.deepEqual([profile.floor_unlocked, profile.job_title], [6, title]);
-    assert.equal((await act(player, "fightBoss", 6)).effects.cash, BOSSES[5].cash_reward);
+    assert.equal(reward(await act(player, "fightBoss", 6)), BOSSES[5].cash_reward);
     const after = (await saved(player)).profile;
     assert.deepEqual([after.floor_unlocked, after.job_title], [7, title]);
   });
@@ -1108,6 +1123,159 @@ describe("gear", { concurrency: false }, () => {
 
     upgrade();
     assert.deepEqual(await Promise.all(all.map(saved)), after);
+  });
+});
+
+describe("spares and loot", { concurrency: false }, () => {
+  const bySlug = (slug) => ITEMS.find((item) => item.slug === slug);
+  const [KOPI, PAINKILLERS, HAMPER, WATCH] = ["kopi-luwak", "painkillers", "bribery-hamper", "fake-watch"].map(bySlug);
+  const stapler = ITEMS.find((item) => item.id === STAPLER);
+  const give = async (player, item_id, quantity, more = {}) =>
+    check(await admin.from("player_inventory").insert({ user_id: player.id, item_id, quantity, ...more }));
+  const done = (results) => results.filter((result) => result.ok);
+
+  test("parallel upgrades never take more spares, cash or levels than there are", async () => {
+    const price = stapler.price / 2;
+    for (const [quantity, cash, upgrades] of [[4, price * 2, 2], [3, 5000, 2], [9, 5000, 3], [1, 5000, 0]]) {
+      const player = await newPlayer({ cash });
+      // One copy was bought, and those go first.
+      await give(player, STAPLER, quantity, { dropped: quantity - 1 });
+      const start = await saved(player);
+      const results = await times(8, () => act(player, "upgradeGear", STAPLER));
+      while ((await act(player, "upgradeGear", STAPLER)).ok) results.push({ ok: true, effects: { cash: -price } });
+      const end = await saved(player);
+      assert.equal(end.upgrades[STAPLER], upgrades);
+      assert.equal(end.items[STAPLER], quantity - upgrades);
+      assert.equal(end.dropped[STAPLER], Math.min(quantity - 1, quantity - upgrades));
+      assert.equal(end.profile.cash, cash - upgrades * price);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("a spare is sold once, and the last copy of gear never is", async () => {
+    for (const [item, quantity, left, price] of [[stapler, 4, 1, 3], [WATCH, 3, 0, 400]]) {
+      const player = await newPlayer({ cash: 0 });
+      await give(player, item.id, quantity, { dropped: quantity });
+      const start = await saved(player);
+      const results = await times(8, () => act(player, "sellItem", item.id));
+      for (let left = 8; left > 0; left -= 1) results.push(await act(player, "sellItem", item.id));
+      const end = await saved(player);
+      assert.equal(end.items[item.id], left);
+      assert.equal(end.dropped[item.id], left);
+      assert.equal(end.profile.cash, (quantity - left) * price);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("one spare is either sold or used for an upgrade", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ cash: 1000 });
+      await give(player, STAPLER, 2, { dropped: 1 });
+      const start = await saved(player);
+      const results = await times(10, (index) => act(player, index % 2 ? "sellItem" : "upgradeGear", STAPLER));
+      const end = await saved(player);
+      assert.equal(done(results).length, 1);
+      assert.equal(end.items[STAPLER], 1);
+      assert.equal(end.upgrades[STAPLER], end.profile.cash < 1000 ? 1 : 0);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("things that are not spares cannot be sold or upgraded", async () => {
+    const player = await newPlayer({ cash: 999_999 });
+    const [old] = ITEMS.filter((item) => item.replaced_by);
+    for (const id of [old.id, DESK_GADGETS, PAINKILLERS.id]) await give(player, id, 5);
+    await give(player, WATCH.id, 1);
+    const start = await saved(player);
+    for (const id of [old.id, DESK_GADGETS, PAINKILLERS.id]) {
+      assert.equal((await act(player, "sellItem", id)).message.key, "err.sellSpare");
+      assert.equal((await act(player, "upgradeGear", id)).ok, false);
+    }
+    assert.equal((await act(player, "consumeItem", WATCH.id)).message.key, "err.sellInstead");
+    assert.equal((await act(player, "equipItem", WATCH.id)).message.key, "err.useInstead");
+    for (const id of [STAPLER, 424242, -1, "7", null]) {
+      assert.equal((await act(player, "sellItem", id)).ok, false);
+      assert.equal((await act(player, "upgradeGear", id)).ok, false);
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("an upgrade counts in a fight", async () => {
+    // Every hit does STR minus half of the boss's DEF, give or take a few points.
+    const best = async (upgrades) => {
+      const player = await newPlayer({ boss_wins: { 10: 1 }, equipped_weapon_id: bySlug("labor-law").id });
+      await give(player, bySlug("labor-law").id, 1, { upgrades });
+      const { fight } = await act(player, "fightBoss", 1);
+      return Math.max(...fight.turns.filter(({ actor }) => actor === "player").map(({ damage }) => damage));
+    };
+    const plain = Math.max(...(await times(4, () => best(0))));
+    const upgraded = Math.max(...(await times(4, () => best(3))));
+    assert.ok(plain > 220 && plain < 235 && upgraded > 285 && upgraded < 301, `${plain} and ${upgraded}`);
+  });
+
+  test("Kopi Luwak counts as two of the five drinks", async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const player = await newPlayer({ energy: 0, energy_max: 900 });
+      await give(player, KOPI.id, 9);
+      await give(player, COFFEE, 9);
+      const start = await saved(player);
+      const results = await times(12, (index) => act(player, "consumeItem", index % 2 ? COFFEE : KOPI.id));
+      const end = await saved(player);
+      const used = 9 - end.items[COFFEE] + 2 * (9 - end.items[KOPI.id]);
+      assert.equal(end.profile.drinks_today, used);
+      assert.ok(used <= 5, `${used} drinks`);
+      assertNothingLost(start, end, results);
+    }
+    const player = await newPlayer({ drinks_today: 4, drinks_day: "2999-01-01" });
+    await give(player, KOPI.id, 1);
+    assert.equal((await act(player, "consumeItem", KOPI.id)).message.key, "err.drinksLeft");
+    assert.equal((await act(player, "buyItem", KOPI.id)).message.key, "err.itemMissing");
+  });
+
+  test("Painkillers are sold after Floor 5, heal a share, and do nothing in a lockout", async () => {
+    const hurt = { cash: 1000, life: 10, life_max: 200 };
+    const early = await newPlayer({ ...hurt, floor_unlocked: 5, boss_wins: { 4: 1 } });
+    assert.equal((await act(early, "buyItem", PAINKILLERS.id)).message.key, "err.gearFloor");
+    const player = await newPlayer({ ...hurt, boss_wins: { 5: 1 } });
+    for (let bought = 0; bought < 2; bought += 1) {
+      assert.equal((await act(player, "buyItem", PAINKILLERS.id)).effects.cash, -200);
+    }
+    for (const lockout of ["hospital_until", "jail_until"]) {
+      const until = new Date(Date.now() + 60_000).toISOString();
+      check(await admin.from("profiles").update({ [lockout]: until }).eq("id", player.id));
+      const start = await saved(player);
+      assert.match((await act(player, "consumeItem", PAINKILLERS.id)).message.key, /^err\.(hospital|jail)$/);
+      assert.deepEqual(await saved(player), start);
+      check(await admin.from("profiles").update({ [lockout]: null }).eq("id", player.id));
+    }
+    assert.equal((await act(player, "consumeItem", PAINKILLERS.id)).effects.life, 80);
+    assert.equal((await saved(player)).items[PAINKILLERS.id], 1);
+  });
+
+  test("the hamper fills Happy and gives back half of Mental Health", async () => {
+    const player = await newPlayer({ happy: 5, life: 10, life_max: 200 });
+    await give(player, HAMPER.id, 1);
+    await act(player, "consumeItem", HAMPER.id);
+    const { profile } = await saved(player);
+    assert.deepEqual([profile.happy, profile.life], [profile.happy_max, 110]);
+  });
+
+  test("an item the server has no text for stays out of the game", async () => {
+    const id = 990;
+    const row = { id, slug: "from-the-future", name: "Future Item", name_zh: "未来", kind: "perk", price: 0, description: "" };
+    check(await admin.from("items").upsert(row));
+    try {
+      const player = await newPlayer();
+      await give(player, id, 1);
+      for (const name of ["buyItem", "consumeItem", "sellItem"]) {
+        assert.equal((await act(player, name, id)).message.key, "err.itemMissing");
+      }
+      const page = await fetch(`${APP}/`, { headers: { Cookie: player.cookie } });
+      assert.doesNotMatch(await page.text(), /Future Item/);
+    } finally {
+      await admin.from("player_inventory").delete().eq("item_id", id);
+      await admin.from("items").delete().eq("id", id);
+    }
   });
 });
 
@@ -1266,6 +1434,8 @@ describe("login check", { concurrency: false }, () => {
     consumeItem: [DESK_GADGETS],
     escapeLockout: ["hospital", until],
     equipItem: [STAPLER],
+    upgradeGear: [STAPLER],
+    sellItem: [STAPLER],
     takeBathroomBreak: [],
   };
   const open = (cookie, path = "/") =>
@@ -1419,9 +1589,9 @@ describe("login check", { concurrency: false }, () => {
     const start = await saved(victim);
     for (const [name, args] of Object.entries(CALLS)) {
       const player = await newPlayer({ ...ready, ...(name === "escapeLockout" && { hospital_until: until }) });
-      const owned = { consumeItem: DESK_GADGETS, equipItem: STAPLER }[name];
+      const owned = { consumeItem: DESK_GADGETS, equipItem: STAPLER, upgradeGear: STAPLER, sellItem: STAPLER }[name];
       if (owned) {
-        const row = { user_id: player.id, item_id: owned, quantity: 1 };
+        const row = { user_id: player.id, item_id: owned, quantity: 2 };
         check(await admin.from("player_inventory").insert(row));
       }
       // The browser can rewrite everything in this cookie except the token.

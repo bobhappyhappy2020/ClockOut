@@ -1,7 +1,7 @@
 import type { Message } from "@/i18n/message";
 import { gameDay } from "@/lib/game-day";
 import { clamp } from "@/lib/regen";
-import type { Item, ItemChange, Profile } from "@/lib/types";
+import type { InventoryRow, Item, ItemChange, Profile } from "@/lib/types";
 
 /** The Burnout Ward or HR Detention. */
 export type Lockout = "hospital" | "jail";
@@ -12,6 +12,18 @@ export function isLockout(value: unknown): value is Lockout {
 
 export function namedItem(item: Item): Required<Pick<Message, "params" | "refs">> {
   return { params: { item: item.name }, refs: { item: `item.${item.slug}.name` } };
+}
+
+/** Weapons and armor are worn. Everything else is used up or sold. */
+export function isGear(item: Item): boolean {
+  return item.kind === "weapon" || item.kind === "armor";
+}
+
+export function copiesOf(
+  inventory: InventoryRow[],
+  itemId: number,
+): Pick<InventoryRow, "quantity" | "upgrades"> {
+  return { quantity: 0, upgrades: 0, ...inventory.find((row) => row.item_id === itemId) };
 }
 
 export const DRINKS_PER_DAY = 5;
@@ -36,13 +48,23 @@ export function drinksLeft(profile: Profile, now: number): number {
   return Math.max(0, DRINKS_PER_DAY - used);
 }
 
-/** Takes one of today's drinks. Returns why not when there are none left. */
-export function takeDrink(profile: Profile, now: number): Message | null {
+/** How many of the daily drinks this one counts as. */
+export function drinkCount(item: Item): number {
+  return item.effects.drinks ?? 1;
+}
+
+/** Takes it out of today's drinks. Returns why not when there are too few left. */
+export function takeDrink(profile: Profile, item: Item, now: number): Message | null {
   const left = drinksLeft(profile, now);
+  const count = drinkCount(item);
   if (left < 1) return { key: "err.drinks", params: { n: DRINKS_PER_DAY } };
+  if (left < count) {
+    const { params, refs } = namedItem(item);
+    return { key: "err.drinksLeft", params: { ...params, n: count, left }, refs };
+  }
   const today = gameDay(now);
   if (!profile.drinks_day || profile.drinks_day < today) profile.drinks_day = today;
-  profile.drinks_today = DRINKS_PER_DAY - left + 1;
+  profile.drinks_today = DRINKS_PER_DAY - left + count;
   return null;
 }
 
@@ -71,8 +93,14 @@ export function applyItem(profile: Profile, item: Item): Message[] {
   if (item.clears_jail) profile.jail_until = null;
 
   profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
-  const more = item.happy_delta ? [addMorale(profile, item.happy_delta)] : [];
-  profile.life = clamp(profile.life + item.life_delta, 0, profile.life_max);
+  const { happy = 0, life = 0 } = item.effects;
+  const morale = item.happy_delta + Math.round(profile.happy_max * happy);
+  const more = morale ? [addMorale(profile, morale)] : [];
+
+  const before = profile.life;
+  const healed = item.life_delta + Math.round(profile.life_max * life);
+  profile.life = clamp(before + healed, 0, profile.life_max);
+  if (healed) more.push({ key: "log.item.life", params: { n: profile.life - before } });
   return more;
 }
 

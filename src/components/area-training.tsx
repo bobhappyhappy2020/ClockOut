@@ -142,7 +142,7 @@ function TrainCard({
 
 export function AreaTraining({ game }: { game: LiveSnapshot }) {
   const { profile } = game;
-  const bonus = equippedBonuses(profile, game.items);
+  const bonus = equippedBonuses(profile, game.items, game.inventory);
   const stats: Array<[TrainStat, number, number, Tone]> = [
     ["strength", profile.strength, bonus.str, "pink"],
     ["defense", profile.defense, bonus.def, "blue"],

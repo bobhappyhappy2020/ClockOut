@@ -1,4 +1,4 @@
-import { encodeMessage, type Message } from "@/i18n/message";
+import { encodeMessage, isMessageKey, type Message } from "@/i18n/message";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -51,6 +51,14 @@ async function ensureProfile(userId: string, email: string | undefined, username
   if (error) {
     throw dbError(error);
   }
+}
+
+/**
+ * An item without text is newer than this server: the SQL runs before the
+ * deploy. It stays out of the game until the server that knows it is live.
+ */
+function knownItems(items: Item[]): Item[] {
+  return items.filter((item) => isMessageKey(`item.${item.slug}.name`));
 }
 
 /** Read only. Regen is worked out for display here; only actions save it. */
@@ -138,7 +146,7 @@ export async function loadGameSnapshot(): Promise<
     ok: true,
     snapshot: {
       profile: regen.profile,
-      items: (items ?? []) as Item[],
+      items: knownItems(items ?? []),
       inventory: (inventory ?? []) as InventoryRow[],
       bosses: (bosses ?? []) as Boss[],
       logs: (logs ?? []) as ActionLog[],
@@ -195,7 +203,7 @@ export async function loadMutablePlayer(userId: string): Promise<Player> {
 
   return {
     profile: regen.profile,
-    items: items.data as Item[],
+    items: knownItems(items.data),
     inventory: inventory.data as InventoryRow[],
     jailActive: regen.jailActive,
     hospitalActive: regen.hospitalActive,
@@ -232,18 +240,15 @@ export async function commitAction(
     p_user: profile.id,
     p_version: profile.version,
     p_profile: profile,
-    p_items: items.map(({ id, delta, dropped }) => ({
+    p_items: items.map(({ id, delta, dropped, upgraded }) => ({
       item: id,
       delta,
       dropped: dropped ? delta : 0,
+      upgraded: upgraded ? 1 : 0,
     })),
     p_kind: kind,
     p_message: encodeMessage(message),
   });
   if (error) throw dbError(error);
   return data === true;
-}
-
-export function inventoryQty(inventory: InventoryRow[], itemId: number): number {
-  return inventory.find((row) => row.item_id === itemId)?.quantity ?? 0;
 }

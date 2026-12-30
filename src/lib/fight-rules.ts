@@ -1,5 +1,6 @@
 import type { Message } from "@/i18n/message";
-import type { GearEffects, Signature } from "@/lib/types";
+import { DRINKS_PER_DAY } from "@/lib/items";
+import type { Item, Signature } from "@/lib/types";
 
 /**
  * What gear effects and signature attacks do, in numbers and in words. Which
@@ -23,14 +24,15 @@ export const DETENTION_MS = 10 * 60 * 1000;
 
 export const percent = (share: number) => Math.round(share * 1000) / 10;
 
-/** What a piece does besides its stats, one sentence each. */
+/** What an item does besides its stats, one sentence each. */
 export function describeEffects({
   block,
   true_damage,
   no_crit,
   payout,
+  drinks,
   ...effects
-}: GearEffects): Message[] {
+}: Item["effects"]): Message[] {
   const notes: Message[] = [];
   for (const name of Object.keys(effects) as Array<keyof typeof effects>) {
     notes.push({
@@ -49,6 +51,9 @@ export function describeEffects({
   }
   if (no_crit) notes.push({ key: "gear.effect.no_crit" });
   if (payout) notes.push({ key: "gear.effect.payout", params: { n: payout } });
+  if (drinks) {
+    notes.push({ key: "gear.effect.drinks", params: { n: drinks, max: DRINKS_PER_DAY } });
+  }
   for (const type of block ?? []) {
     notes.push({ key: "gear.effect.block", params: { type }, refs: { type: `boss.type.${type}` } });
   }

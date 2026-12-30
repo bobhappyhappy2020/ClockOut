@@ -19,6 +19,13 @@ export function RarityBadge({ rarity }: { rarity: Rarity }) {
   return <span className={`badge ${RARITY_BADGE[rarity]}`}>{t(`gear.rarity.${rarity}`)}</span>;
 }
 
+/** How often the copy the player keeps was upgraded. */
+export function UpgradeBadge({ upgrades }: { upgrades: number }) {
+  const { t } = useLanguage();
+  if (!upgrades) return null;
+  return <span className="badge badge-yellow">{t("gear.upgraded", { n: upgrades })}</span>;
+}
+
 /** How likely the next win is to drop it. */
 export function DropChance({ item, profile }: { item: Item & { rarity: Rarity }; profile: Profile }) {
   const { t } = useLanguage();
@@ -27,7 +34,7 @@ export function DropChance({ item, profile }: { item: Item & { rarity: Rarity };
   return t("gear.dropChance", { n: percent(DROP_RATES[item.rarity].chance), wins });
 }
 
-/** What a piece does besides its stats, one line each. */
+/** What an item does besides its stats, one line each. */
 export function GearEffectLines({ item }: { item: Item }) {
   const { render } = useLanguage();
   return describeEffects(item.effects).map((note) => (

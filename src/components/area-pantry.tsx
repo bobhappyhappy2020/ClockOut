@@ -1,30 +1,51 @@
 "use client";
 
 import { Fragment } from "react";
-import { buyItem, consumeItem, equipItem } from "@/app/actions";
+import { buyItem, consumeItem, equipItem, sellItem, upgradeGear } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { EscapeButton } from "@/components/escape-button";
-import { DropChance, GearEffectLines, RarityBadge } from "@/components/gear-details";
+import { DropChance, GearEffectLines, RarityBadge, UpgradeBadge } from "@/components/gear-details";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
 import { formatMs } from "@/lib/format-ms";
 import { nextDailyReset } from "@/lib/game-day";
-import { floorToBeat } from "@/lib/gear";
-import { DRINKS_PER_DAY, drinksLeft, isDrink, itemPrice } from "@/lib/items";
+import { percent } from "@/lib/fight-rules";
+import {
+  UPGRADE,
+  floorToBeat,
+  gearStats,
+  lootSource,
+  salePrice,
+  spareCopies,
+  upgradePrice,
+} from "@/lib/gear";
+import {
+  DRINKS_PER_DAY,
+  copiesOf,
+  drinkCount,
+  drinksLeft,
+  isDrink,
+  isGear,
+  itemPrice,
+} from "@/lib/items";
 import type { Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
   const { lang, t } = useLanguage();
   const { profile, serviceRoleReady } = game;
-  const owned = game.inventory.find((row) => row.item_id === item.id)?.quantity ?? 0;
+  const { quantity: owned, upgrades } = copiesOf(game.inventory, item.id);
   const equipped =
     profile.equipped_weapon_id === item.id || profile.equipped_armor_id === item.id;
-  const consumable = item.kind === "consumable";
+  const gear = isGear(item);
+  const valuable = item.kind === "valuable";
+  const canUpgrade = gear && item.rarity !== null && owned > 0;
   const name = itemName(lang, item);
   const price = itemPrice(item, profile.level);
   const drinks = isDrink(item) ? drinksLeft(profile, game.now) : null;
+  const enoughDrinks = drinks === null || drinks >= drinkCount(item);
+  const stats = gearStats(item, upgrades);
   const lockout =
     item.clears_hospital && game.hospitalActive
       ? "hospital"
@@ -39,19 +60,21 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     item.life_delta ? t("shop.effect.life", { n: item.life_delta }) : null,
     item.clears_hospital ? t("shop.effect.hospital") : null,
     item.clears_jail ? t("shop.effect.jail") : null,
-    item.str_bonus ? `${t("stat.strength.abbr")} +${item.str_bonus}` : null,
-    item.def_bonus ? `${t("stat.defense.abbr")} +${item.def_bonus}` : null,
-    item.spd_bonus ? `${t("stat.speed.abbr")} +${item.spd_bonus}` : null,
-    item.dex_bonus ? `${t("stat.dexterity.abbr")} +${item.dex_bonus}` : null,
+    stats.str ? `${t("stat.strength.abbr")} +${stats.str}` : null,
+    stats.def ? `${t("stat.defense.abbr")} +${stats.def}` : null,
+    stats.spd ? `${t("stat.speed.abbr")} +${stats.spd}` : null,
+    stats.dex ? `${t("stat.dexterity.abbr")} +${stats.dex}` : null,
   ].filter((effect) => effect !== null);
 
   const { rarity } = item;
   const beat = floorToBeat(profile, item);
+  const loot = lootSource(item);
+  const spares = spareCopies(item, owned);
 
   const noKey = serviceRoleReady ? null : t("reason.serviceRole");
   const buyReason =
     noKey ??
-    (!consumable && owned > 0
+    (gear && owned > 0
       ? t("reason.owned")
       : !item.sold
         ? t("reason.dropOnly")
@@ -70,9 +93,13 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         ? t("reason.notHospital")
         : item.clears_jail && !game.jailActive
           ? t("reason.notJail")
-          : drinks === 0
-            ? t("reason.drinks", { time: formatMs(nextDailyReset(game.now) - game.now) })
-            : null);
+          : item.effects.life && game.hospitalActive
+            ? t("reason.hospital")
+            : item.effects.life && game.jailActive
+              ? t("reason.jail")
+              : enoughDrinks
+                ? null
+                : t("reason.drinks", { time: formatMs(nextDailyReset(game.now) - game.now) }));
   const equipReason =
     noKey ??
     (owned < 1
@@ -82,6 +109,27 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         : beat
           ? t("reason.floor", { n: beat })
           : null);
+  const upgradeReason =
+    noKey ??
+    (upgrades >= UPGRADE.max
+      ? t("reason.upgradeMax")
+      : spares < 1
+        ? t("reason.noSpare")
+        : profile.cash < upgradePrice(item)
+          ? t("reason.cash", { n: upgradePrice(item) - profile.cash })
+          : null);
+  const sellReason =
+    noKey ?? (spares > 0 ? null : t(owned < 1 ? "reason.none" : "reason.noSpare"));
+  const sell = (
+    <ActionButton
+      id={`item:${item.id}/sell`}
+      tone="yellow"
+      label={t("shop.sell")}
+      description={name}
+      reason={sellReason}
+      action={() => sellItem(item.id)}
+    />
+  );
 
   return (
     <article className="card action-card">
@@ -100,6 +148,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             {item.min_level > 1 ? (
               <span className="badge">{t("shop.level", { n: item.min_level })}</span>
             ) : null}
+            <UpgradeBadge upgrades={upgrades} />
             {equipped ? <span className="badge badge-mint">{t("shop.equipped")}</span> : null}
             {owned > (equipped ? 1 : 0) ? (
               <span className="badge badge-blue">{t("shop.owned", { n: owned })}</span>
@@ -116,7 +165,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
           </span>
         ))}
         {drinks === null ? null : (
-          <span className={`chip ${drinks ? "chip-blue" : "chip-pink"}`}>
+          <span className={`chip ${enoughDrinks ? "chip-blue" : "chip-pink"}`}>
             <PixelIcon name="coffee" size={18} />
             {t("shop.drinks", { left: drinks, max: DRINKS_PER_DAY })}
           </span>
@@ -127,6 +176,26 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         <p className="muted text-sm">
           {t("gear.drop", { floor: item.floor })}{" "}
           <DropChance item={{ ...item, rarity }} profile={profile} />
+        </p>
+      ) : loot ? (
+        <p className="muted text-sm">
+          {t("gear.drop", { floor: loot.floor })}{" "}
+          {t("loot.chance", { n: percent(loot.chance) })}
+        </p>
+      ) : null}
+      {canUpgrade ? (
+        <p className="text-sm">
+          {t(upgrades < UPGRADE.max ? "gear.upgrade" : "gear.upgradeDone", {
+            have: upgrades,
+            max: UPGRADE.max,
+            price: upgradePrice(item),
+            n: percent(UPGRADE.step),
+          })}
+        </p>
+      ) : null}
+      {canUpgrade || valuable ? (
+        <p className="text-sm">
+          {t(valuable ? "shop.sells" : "gear.sells", { n: salePrice(item) })}
         </p>
       ) : null}
       <div className="card-actions">
@@ -142,7 +211,9 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
               reason={buyReason}
               action={() => buyItem(item.id)}
             />
-            {consumable ? (
+            {valuable ? (
+              sell
+            ) : !gear ? (
               <ActionButton
                 id={`item:${item.id}/use`}
                 tone="yellow"
@@ -161,6 +232,19 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
                 action={() => equipItem(item.id)}
               />
             )}
+            {canUpgrade ? (
+              <>
+                <ActionButton
+                  id={`item:${item.id}/upgrade`}
+                  tone="mint"
+                  label={t("shop.upgrade")}
+                  description={name}
+                  reason={upgradeReason}
+                  action={() => upgradeGear(item.id)}
+                />
+                {sell}
+              </>
+            ) : null}
           </div>
         )}
         <ActionFeedback scope={`item:${item.id}`} popupsFor={escapeId} />
@@ -172,17 +256,22 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
 export function AreaPantry({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
   const snacks = game.items.filter((item) => item.kind === "consumable");
-  const owned = (id: number) =>
-    game.inventory.some((row) => row.item_id === id && row.quantity > 0);
+  const loot = game.items.filter((item) => item.kind === "perk" || item.kind === "valuable");
   const gear = game.items
     // Gear without a floor is old. Only the players who still have it see it.
-    .filter((item) => item.floor !== null || owned(item.id))
+    .filter((item) => item.floor !== null || copiesOf(game.inventory, item.id).quantity > 0)
     .sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0));
   return (
     <div className="grid grid-cols-1 gap-5">
       <h2 className="label">{t("shop.snacks")}</h2>
       <div className="card-grid">
         {snacks.map((item) => (
+          <ItemCard key={item.id} item={item} game={game} />
+        ))}
+      </div>
+      <h2 className="label">{t("shop.loot")}</h2>
+      <div className="card-grid">
+        {loot.map((item) => (
           <ItemCard key={item.id} item={item} game={game} />
         ))}
       </div>

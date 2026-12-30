@@ -102,9 +102,11 @@ const LOOT_KEYS: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "log.drop.new",
   "log.drop.spare",
   "log.gear.replaced",
+  "log.loot.item",
+  "log.loot.cash",
 ]);
 
-/** The memo of the fight, with every piece of gear it brought on its own line. */
+/** The memo of the fight, with everything it brought on its own line. */
 function FightResult({ result }: { result: ActionResult }) {
   const { render } = useLanguage();
   const { more = [], ...message } = result.message;
@@ -114,7 +116,7 @@ function FightResult({ result }: { result: ActionResult }) {
       {more
         .filter(({ key }) => LOOT_KEYS.has(key))
         .map((line, index) => {
-          const slug = line.refs?.item?.split(".")[1] ?? "";
+          const slug = line.refs?.item?.split(".")[1] ?? "cash";
           return (
             <p key={index} className="tone-yellow mt-1 flex items-center gap-2 font-semibold">
               <PixelIcon name={hasSprite(slug) ? slug : "shop"} size={24} />
