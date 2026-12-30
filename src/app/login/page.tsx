@@ -1,23 +1,27 @@
-import { LoginView } from "@/components/login-view";
+import { LoginView, type LoginNotice } from "@/components/login-view";
 import { SetupNotice } from "@/components/setup-notice";
-import { getSiteUrl, isSupabaseConfigured } from "@/lib/config";
+import { isSupabaseConfigured } from "@/lib/config";
+
+const NOTICES: Record<string, LoginNotice> = {
+  oauth: { key: "auth.oauth", outcome: "error" },
+  unconfigured: { key: "err.unconfigured", outcome: "error" },
+  failed: { key: "auth.generic", outcome: "error" },
+  "link-expired": { key: "auth.linkExpired", outcome: "caught" },
+  "other-browser": { key: "auth.otherBrowser", outcome: "caught" },
+};
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string | string[] }>;
 }) {
   if (!isSupabaseConfigured()) {
     return <SetupNotice />;
   }
 
-  const params = await searchParams;
-  const error =
-    params.error === "oauth"
-      ? "auth.oauth"
-      : params.error === "unconfigured"
-        ? "err.unconfigured"
-        : null;
+  const { error } = await searchParams;
+  const notice =
+    typeof error === "string" && Object.hasOwn(NOTICES, error) ? NOTICES[error] : null;
 
-  return <LoginView siteUrl={getSiteUrl()} error={error} />;
+  return <LoginView notice={notice} />;
 }

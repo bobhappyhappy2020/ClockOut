@@ -10,7 +10,6 @@ The click loop (crimes, training, shop, boss fights) runs in Next.js Server Acti
 2. Copy `.env.example` to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `NEXT_PUBLIC_SITE_URL` (`http://localhost:3000` locally)
    - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
 3. In the Supabase SQL editor, run `supabase/schema.sql`. That file grants `authenticated` read access and `service_role` write access. New Supabase projects do not grant Data API privileges automatically; without the `service_role` grants, crimes, training, fights, and the shop fail with `permission denied for table profiles`. If an older copy of `schema.sql` was already applied, also run `supabase/service-role-grants.sql`.
 4. Install and start:
@@ -30,12 +29,30 @@ For Google:
 
 - Create OAuth credentials and paste the client ID/secret into Supabase.
 - Authorized redirect URI: `https://YOUR_PROJECT.supabase.co/auth/v1/callback`
-- Add `http://localhost:3000/auth/callback` and your Vercel URL `/auth/callback` to the Supabase redirect allow list.
-- Set `NEXT_PUBLIC_SITE_URL` to the origin the browser uses.
+
+Google and email sign-in both return to `/auth/callback` on the site the player started from. In Supabase, under Authentication → URL Configuration:
+
+- Site URL: your production URL. Supabase falls back to it when an address is not on the allow list.
+- Redirect URLs: add each address players or testers start from.
+  - `http://localhost:3000/auth/callback`
+  - `https://your-app.vercel.app/auth/callback`
+  - `https://your-app-*-your-team.vercel.app/auth/callback` for Vercel previews
+
+For email confirmation, paste this into Authentication → Email Templates → Confirm signup. It signs the player in on whichever device opens the email. Deploy the app first: versions without `token_hash` support cannot confirm these links.
+
+```html
+<h2>Confirm your email</h2>
+<p>Click the link below to confirm your email and start playing Clock Out.</p>
+<p>点击下面的链接，验证邮箱并开始玩《打卡下班》。</p>
+<p><a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}">Confirm my email / 验证邮箱</a></p>
+<p>If you did not sign up, ignore this email. 如果不是你注册的，请忽略这封邮件。</p>
+```
+
+Supabase's default template also works, but only signs the player in when the link opens in the browser they signed up in. Elsewhere the email is still confirmed, and the login page asks them to sign in with their password. Free Supabase projects created on or after June 3, 2026 need custom SMTP before they can edit templates.
 
 Same-email accounts: leave Supabase automatic identity linking enabled so Email/Password and Google with the same email resolve to the same `auth.users.id` and the same `profiles` row. The signup trigger uses `ON CONFLICT (id) DO NOTHING`.
 
-`src/app/auth/callback/route.ts` exchanges the OAuth `code` for a session.
+`src/app/auth/callback/route.ts` turns the `code` or `token_hash` in the link into a session.
 
 ## Security model
 
@@ -61,10 +78,9 @@ Set the same env vars in the Vercel project:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `NEXT_PUBLIC_SITE_URL` = `https://your-app.vercel.app`
 - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
 
-Add the Vercel `/auth/callback` URL to the Supabase Auth redirect allow list.
+Add the Vercel URLs to the Supabase redirect allow list, as described under [Auth](#auth).
 
 If dashboard buttons return `permission denied for table …`, re-run `supabase/service-role-grants.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
 

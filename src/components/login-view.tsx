@@ -9,7 +9,9 @@ import type { MessageKey } from "@/i18n/message";
 
 const LINEUP = ["avatar", "boss-1", "boss-2", "boss-3", "boss-4", "boss-5"] as const;
 
-export function LoginView({ siteUrl, error }: { siteUrl: string; error: MessageKey | null }) {
+export type LoginNotice = { key: MessageKey; outcome: "caught" | "error" };
+
+export function LoginView({ notice }: { notice: LoginNotice | null }) {
   const { t } = useLanguage();
   return (
     <main className="gate">
@@ -45,12 +47,12 @@ export function LoginView({ siteUrl, error }: { siteUrl: string; error: MessageK
             </span>
             <h2 className="heading text-xl">{t("login.gate")}</h2>
           </div>
-          {error ? (
-            <p className="feedback" data-outcome="error" role="alert">
-              {t(error)}
+          {notice ? (
+            <p className="feedback" data-outcome={notice.outcome} role="alert">
+              {t(notice.key)}
             </p>
           ) : null}
-          <LoginForm siteUrl={siteUrl} />
+          <LoginForm />
           <p className="muted text-sm">{t("login.gateHint")}</p>
         </section>
       </div>

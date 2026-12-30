@@ -16,12 +16,6 @@ export function getServiceRoleKey(): string | undefined {
   return value;
 }
 
-export function getSiteUrl(): string {
-  const value = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (value) return value.replace(/\/$/, "");
-  return "http://localhost:3000";
-}
-
 export function isSupabaseConfigured(): boolean {
   return Boolean(getSupabaseUrl() && getSupabaseAnonKey());
 }

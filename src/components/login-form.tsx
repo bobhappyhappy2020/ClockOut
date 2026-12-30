@@ -6,7 +6,7 @@ import { toAuthMessage } from "@/i18n/errors";
 import type { Message } from "@/i18n/message";
 import { createClient } from "@/lib/supabase/client";
 
-export function LoginForm({ siteUrl }: { siteUrl: string }) {
+export function LoginForm() {
   const { t, render } = useLanguage();
   const supabase = useMemo(() => createClient(), []);
   const [mode, setMode] = useState<"login" | "signup">("login");
@@ -27,7 +27,7 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
           password,
           options: {
             data: { username: username.trim() || email.split("@")[0] },
-            emailRedirectTo: `${siteUrl}/auth/callback`,
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
           },
         });
         if (error) throw error;
@@ -49,7 +49,7 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
     setMessage(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${siteUrl}/auth/callback` },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (error) {
       setMessage({ ok: false, text: toAuthMessage(error) });
