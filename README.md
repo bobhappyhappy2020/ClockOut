@@ -45,6 +45,15 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code.
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation.
 
+## Languages
+
+The interface shows one language at a time: English by default, Simplified Chinese from the Settings button. The choice is kept in `localStorage`.
+
+- All text lives in `src/i18n/translations.ts`. A key missing from `zh` fails the type check.
+- Server Actions return a translation key plus params, never a finished sentence.
+- `action_logs.message` stores that same key and params as JSON in the existing text column, so old memos follow the language. Plain-text memos from earlier versions are still read by `src/i18n/legacy-log.ts`.
+- To add an item or boss, add its row to `schema.sql` and its names to the dictionary. Without a dictionary entry the `name` / `name_zh` columns are used.
+
 ## Vercel
 
 Set the same env vars in the Vercel project:

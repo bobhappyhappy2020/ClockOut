@@ -1,5 +1,6 @@
 import { rollFloat, rollRange } from "@/lib/rng";
-import type { Boss } from "@/lib/types";
+import type { Message } from "@/i18n/message";
+import type { Boss, FightTurn } from "@/lib/types";
 
 export type Fighter = {
   name: string;
@@ -13,7 +14,8 @@ export type Fighter = {
 export type FightOutcome = {
   won: boolean;
   playerHp: number;
-  log: string[];
+  turns: FightTurn[];
+  log: Message[];
 };
 
 function hitChance(attackerDex: number, defenderSpd: number): number {
@@ -29,9 +31,22 @@ function damage(attackerStr: number, defenderDef: number): number {
 export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
   let playerHp = player.hp;
   let bossHp = boss.hp;
-  const log: string[] = [
-    `${player.name} clocks in against ${boss.name} (${boss.name_zh}).`,
+  const named = {
+    params: { boss: boss.name },
+    refs: { boss: `boss.${boss.floor}.name` },
+  };
+  const turns: FightTurn[] = [];
+  const log: Message[] = [
+    { key: "combat.start", params: { ...named.params, player: player.name }, refs: named.refs },
   ];
+
+  const record = (actor: FightTurn["actor"], damage: number | null) =>
+    turns.push({
+      actor,
+      damage,
+      playerHp: Math.max(0, playerHp),
+      bossHp: Math.max(0, bossHp),
+    });
 
   const playerActsFirst = player.speed > boss.speed || (player.speed === boss.speed && rollFloat() >= 0.5);
   const maxRounds = 24;
@@ -48,33 +63,47 @@ export function resolveFight(player: Fighter, boss: Boss): FightOutcome {
         if (rollFloat() <= hitChance(player.dexterity, boss.speed)) {
           const dmg = damage(player.strength, boss.defense);
           bossHp -= dmg;
-          log.push(`Turn ${round}: You hit for ${dmg}. ${boss.name} HP ${Math.max(0, bossHp)}.`);
+          log.push({
+            key: "combat.playerHit",
+            params: { ...named.params, round, dmg, hp: Math.max(0, bossHp) },
+            refs: named.refs,
+          });
+          record(actor, dmg);
         } else {
-          log.push(`Turn ${round}: You whiff. Alt-Tab Reflex failed you.`);
+          log.push({ key: "combat.playerMiss", params: { round } });
+          record(actor, null);
         }
       } else if (rollFloat() <= hitChance(boss.dexterity, player.speed)) {
         const dmg = damage(boss.strength, player.defense);
         playerHp -= dmg;
-        log.push(
-          `Turn ${round}: ${boss.name} hits for ${dmg}. Mental Health ${Math.max(0, playerHp)}.`,
-        );
+        log.push({
+          key: "combat.bossHit",
+          params: { ...named.params, round, dmg, hp: Math.max(0, playerHp) },
+          refs: named.refs,
+        });
+        record(actor, dmg);
       } else {
-        log.push(`Turn ${round}: ${boss.name} misses. Thick Skin holds.`);
+        log.push({
+          key: "combat.bossMiss",
+          params: { ...named.params, round },
+          refs: named.refs,
+        });
+        record(actor, null);
       }
     }
   }
 
   if (bossHp > 0 && playerHp > 0) {
     playerHp = 0;
-    log.push("The meeting ran long. You blacked out from overtime.");
+    log.push({ key: "combat.timeout" });
   }
 
   const won = bossHp <= 0 && playerHp > 0;
   if (won) {
-    log.push(`Victory. ${boss.name} rage-quits the calendar invite.`);
+    log.push({ key: "combat.win", ...named });
   } else {
-    log.push("Defeat. Mental Health hits zero. Burnout Ward is calling.");
+    log.push({ key: "combat.lose" });
   }
 
-  return { won, playerHp: Math.max(0, playerHp), log };
+  return { won, playerHp: Math.max(0, playerHp), turns, log };
 }
