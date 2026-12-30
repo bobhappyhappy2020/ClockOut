@@ -1,3 +1,5 @@
+import type { Message } from "@/i18n/message";
+
 export type ItemKind = "consumable" | "weapon" | "armor";
 
 export type Item = {
@@ -83,9 +85,6 @@ export type ActionLog = {
 export type CrimeDef = {
   id: string;
   tier: number;
-  name: string;
-  nameZh: string;
-  blurb: string;
   nerveCost: number;
   successChance: number;
   cashMin: number;
@@ -110,10 +109,48 @@ export type GameSnapshot = {
   hospitalRemainingMs: number;
   bathroomRemainingMs: number;
   serviceRoleReady: boolean;
+  serverNow: number;
+};
+
+/** What an action changed, measured on the server. Only non-zero fields are set. */
+export type ActionEffects = {
+  cash?: number;
+  xp?: number;
+  energy?: number;
+  nerve?: number;
+  happy?: number;
+  life?: number;
+  stat?: { name: TrainStat; gain: number };
+  levelUp?: { level: number; energy: number; nerve: number; happy: number; life: number };
+  jailed?: boolean;
+  hospitalized?: boolean;
+  freed?: boolean;
+  equipped?: boolean;
+};
+
+export type FightTurn = {
+  actor: "player" | "boss";
+  /** null when the attack missed. */
+  damage: number | null;
+  playerHp: number;
+  bossHp: number;
+};
+
+export type FightReport = {
+  floor: number;
+  won: boolean;
+  playerHp: number;
+  playerHpMax: number;
+  bossHpMax: number;
+  turns: FightTurn[];
+  log: Message[];
 };
 
 export type ActionResult = {
   ok: boolean;
-  message: string;
-  fightLog?: string[];
+  message: Message;
+  /** False when the action ran but the player lost: caught, or beaten by a boss. */
+  success?: boolean;
+  effects?: ActionEffects;
+  fight?: FightReport;
 };

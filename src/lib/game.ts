@@ -1,3 +1,4 @@
+import type { Message } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { applyRegen, clamp, levelFromXp } from "@/lib/regen";
@@ -170,6 +171,7 @@ export async function loadGameSnapshot(): Promise<
       hospitalRemainingMs: regen.hospitalRemainingMs,
       bathroomRemainingMs: bathroomRemaining(regen.profile, now),
       serviceRoleReady: isServiceRoleConfigured(),
+      serverNow: now,
     },
   };
 }
@@ -209,13 +211,9 @@ export async function loadMutablePlayer(userId: string) {
   };
 }
 
-export function blockedByStatus(jailActive: boolean, hospitalActive: boolean): string | null {
-  if (hospitalActive) {
-    return "You are on Medical Leave in the Burnout Ward. Wait it out or use a Fake MC.";
-  }
-  if (jailActive) {
-    return "HR Detention / PIP (小黑屋) is active. Wait it out or use an Efficient Pill.";
-  }
+export function blockedByStatus(jailActive: boolean, hospitalActive: boolean): Message | null {
+  if (hospitalActive) return { key: "err.hospital" };
+  if (jailActive) return { key: "err.jail" };
   return null;
 }
 

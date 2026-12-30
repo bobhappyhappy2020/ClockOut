@@ -1,15 +1,19 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import { useLanguage } from "@/components/language-provider";
+import { toAuthMessage } from "@/i18n/errors";
+import type { Message } from "@/i18n/message";
 import { createClient } from "@/lib/supabase/client";
 
 export function LoginForm({ siteUrl }: { siteUrl: string }) {
+  const { t, render } = useLanguage();
   const supabase = useMemo(() => createClient(), []);
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: Message } | null>(null);
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: FormEvent) {
@@ -27,14 +31,14 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
           },
         });
         if (error) throw error;
-        setMessage("Account created. If email confirmation is on, check your inbox, then sign in.");
+        setMessage({ ok: true, text: { key: "login.created" } });
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
         window.location.href = "/";
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Auth failed.");
+      setMessage({ ok: false, text: toAuthMessage(error) });
     } finally {
       setPending(false);
     }
@@ -48,48 +52,46 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
       options: { redirectTo: `${siteUrl}/auth/callback` },
     });
     if (error) {
-      setMessage(error.message);
+      setMessage({ ok: false, text: toAuthMessage(error) });
       setPending(false);
     }
   }
 
+  const detail = message?.text.params?.detail;
+
   return (
-    <div className="space-y-3">
-      <div className="flex gap-1">
-        <button
-          type="button"
-          className="win-tab"
-          data-active={mode === "login"}
-          onClick={() => setMode("login")}
-        >
-          Sign in
-        </button>
-        <button
-          type="button"
-          className="win-tab"
-          data-active={mode === "signup"}
-          onClick={() => setMode("signup")}
-        >
-          New hire
-        </button>
+    <div className="grid gap-4">
+      <div className="switcher">
+        {(["login", "signup"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            data-active={mode === id}
+            aria-pressed={mode === id}
+            onClick={() => {
+              setMode(id);
+              setMessage(null);
+            }}
+          >
+            {t(`login.tab.${id}`)}
+          </button>
+        ))}
       </div>
 
-      <form className="space-y-2" onSubmit={onSubmit}>
+      <form className="grid gap-4" onSubmit={onSubmit}>
         {mode === "signup" ? (
-          <label className="block">
-            Username
+          <label className="field">
+            {t("login.username")}
             <input
-              className="px-inset mt-1 w-full px-2 py-1"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
             />
           </label>
         ) : null}
-        <label className="block">
-          Email
+        <label className="field">
+          {t("login.email")}
           <input
-            className="px-inset mt-1 w-full px-2 py-1"
             type="email"
             required
             value={email}
@@ -97,10 +99,9 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
             autoComplete="email"
           />
         </label>
-        <label className="block">
-          Password
+        <label className="field">
+          {t("login.password")}
           <input
-            className="px-inset mt-1 w-full px-2 py-1"
             type="password"
             required
             minLength={6}
@@ -108,17 +109,26 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
           />
+          {mode === "signup" ? <small className="muted">{t("login.passwordHint")}</small> : null}
         </label>
-        <button className="px-btn px-btn-mint px-btn-default w-full" disabled={pending} type="submit">
-          {mode === "signup" ? "Create account" : "Clock in"}
+        <button className="key key-pink key-wide" disabled={pending} type="submit">
+          {t(pending ? "login.pending" : `login.submit.${mode}`)}
         </button>
       </form>
 
-      <button className="px-btn px-btn-blue w-full" disabled={pending} type="button" onClick={onGoogle}>
-        Continue with Google
-      </button>
+      <div role="status">
+        {message ? (
+          <p className="feedback" data-outcome={message.ok ? "success" : "error"}>
+            {render(message.text)}
+            {detail ? <code lang="en">{detail}</code> : null}
+          </p>
+        ) : null}
+      </div>
 
-      {message ? <p className="px-inset p-2">{message}</p> : null}
+      <p className="or">{t("login.or")}</p>
+      <button className="key key-blue key-wide" disabled={pending} type="button" onClick={onGoogle}>
+        {t("login.google")}
+      </button>
     </div>
   );
 }
