@@ -5,12 +5,14 @@ import {
   CRIT,
   DAZE_CHANCE,
   DAZE_DAMAGE,
+  HALVED,
   LOW_FLOORS,
   MAX_BOUNCE,
   WEAKENED,
   percent,
 } from "@/lib/fight-rules";
-import type { Boss, FightTurn, GearEffects, Signature } from "@/lib/types";
+import { namedItem } from "@/lib/items";
+import type { Boss, FightTurn, GearEffects, Item, Signature } from "@/lib/types";
 
 const MAX_ROUNDS = 24;
 /** A boss's normal hit always takes this share of maximum Mental Health. */
@@ -26,6 +28,8 @@ export type Fighter = {
   dexterity: number;
   cash: number;
   effects: GearEffects;
+  /** Goes with the first hit, which then does this many times the damage. */
+  throws?: { item: Item; times: number };
 };
 
 export type FightOutcome = {
@@ -36,6 +40,8 @@ export type FightOutcome = {
   cashLost: number;
   /** The player was at 0 and came back. */
   revived: boolean;
+  /** `throws` was used up. */
+  thrown: boolean;
   turns: FightTurn[];
   log: Message[];
 };
@@ -73,6 +79,7 @@ export function resolveFight(
   let happyLost = 0;
   let cashTaken = 0;
   let revived = false;
+  let thrown = false;
   let stunned = false;
   let bossStunned = false;
   /** Nobody loses two turns in a row. */
@@ -179,10 +186,14 @@ export function resolveFight(
     }
 
     let dealt = damage(player.strength, bossDefense);
-    let word: "jammed" | "crit" | undefined;
+    let word: "jammed" | "crit" | "thrown" | undefined;
     if (gear.jam && roll() < gear.jam) {
       dealt = 1;
       word = "jammed";
+    } else if (player.throws && !thrown) {
+      thrown = true;
+      dealt *= player.throws.times;
+      word = "thrown";
     } else if (roll() < crit) {
       dealt = Math.round(dealt * CRIT);
       word = "crit";
@@ -197,6 +208,9 @@ export function resolveFight(
     const bounces = bounce && bossHp > 0;
     bounce = false;
     const more: Message[] = [];
+    if (word === "thrown" && player.throws) {
+      more.push({ key: "combat.threw", ...namedItem(player.throws.item) });
+    }
     if (half) more.push({ key: "combat.half" });
     if (heal) more.push({ key: "combat.heal", params: { n: heal } });
     if (bossStunned) more.push({ key: "combat.bossWillLoseTurn", params, refs });
@@ -208,7 +222,11 @@ export function resolveFight(
         word: word ?? (half ? "half" : undefined),
         heal: heal || undefined,
       },
-      word === "crit" ? "combat.playerCrit" : word ? "combat.playerJam" : "combat.playerHit",
+      word === "crit"
+        ? "combat.playerCrit"
+        : word === "jammed"
+          ? "combat.playerJam"
+          : "combat.playerHit",
       more,
     );
 
@@ -232,6 +250,7 @@ export function resolveFight(
       return;
     }
 
+    const halved = Boolean(signature.type && gear.halve?.includes(signature.type));
     let landed = 1;
     if (signature.hits) {
       const { count, chance } = signature.hits;
@@ -249,7 +268,10 @@ export function resolveFight(
       cashTaken = Math.min(player.cash, taken, fight);
       if (cashTaken > before) more.push({ key: "combat.steal", params: { n: cashTaken - before } });
     }
-    const dealt = signature.bleed ? 0 : share(signature.damage) * landed;
+    const strength = signature.damage * (halved ? HALVED : 1);
+    const each = share(strength);
+    const dealt = signature.bleed ? 0 : each * landed;
+    if (halved && (dealt || signature.bleed)) more.push({ key: "combat.halved" });
     playerHp -= dealt;
 
     const loses =
@@ -273,12 +295,13 @@ export function resolveFight(
       }
       if (signature.bleed) {
         bleed = signature.bleed;
-        bleedDamage = share(signature.damage);
-        more.push({ key: "combat.willBleed", params: { n: percent(signature.damage), turns: bleed } });
+        bleedDamage = each;
+        more.push({ key: "combat.willBleed", params: { n: percent(strength), turns: bleed } });
       }
     }
+    const word = signature.hits ? "slides" : halved ? "half" : undefined;
     record(
-      { ...attack, damage: dealt || null, word: signature.hits && dealt ? "slides" : undefined },
+      { ...attack, damage: dealt || null, word: dealt ? word : undefined },
       dealt ? "combat.signature" : "combat.signatureOnly",
       more,
       by,
@@ -366,5 +389,5 @@ export function resolveFight(
 
   const won = bossHp <= 0 && playerHp > 0;
   log.push(won ? { key: "combat.win", params, refs } : { key: "combat.lose" });
-  return { won, playerHp, happyLost, cashLost: won ? 0 : cashTaken, revived, turns, log };
+  return { won, playerHp, happyLost, cashLost: won ? 0 : cashTaken, revived, thrown, turns, log };
 }

@@ -1,8 +1,11 @@
 import {
   ENERGY_REGEN_MS,
+  FAST_REFILL,
   LIFE_REGEN_MS,
   NERVE_REGEN_MS,
   type RegeneratingProfile,
+  fastRefill,
+  refillMoment,
 } from "@/lib/regen";
 
 export type BarId = "energy" | "nerve" | "happy" | "life";
@@ -28,19 +31,21 @@ export function barRefill(profile: RegeneratingProfile, bar: BarId, now: number)
   if (bar === "happy") return { state: "manual", full: missing <= 0 };
 
   const { points, everyMs } = RATES[bar];
-  if (missing <= 0) return { state: "full", points, everyMs };
+  const fast = fastRefill(profile, bar);
+  if (missing <= 0) {
+    const faster = fast !== null && fast.from <= now && now < fast.until;
+    return { state: "full", points, everyMs: faster ? everyMs / FAST_REFILL : everyMs };
+  }
 
   const wardEnds = Date.parse(profile.hospital_until ?? "");
   if (bar === "life" && wardEnds > now) return { state: "paused", fullAt: wardEnds };
 
-  const last = Date.parse(profile[`${bar}_updated_at`]);
-  const nextMs = Number.isFinite(last)
-    ? Math.min(everyMs, Math.max(0, last + everyMs - now))
-    : everyMs;
+  const saved = Date.parse(profile[`${bar}_updated_at`]);
+  const last = Number.isFinite(saved) ? Math.min(now, saved) : now;
   return {
     state: "filling",
     points: Math.min(points, missing),
-    nextMs,
-    fullAt: now + nextMs + (Math.ceil(missing / points) - 1) * everyMs,
+    nextMs: Math.max(0, refillMoment(last, everyMs, fast) - now),
+    fullAt: Math.max(now, refillMoment(last, Math.ceil(missing / points) * everyMs, fast)),
   };
 }

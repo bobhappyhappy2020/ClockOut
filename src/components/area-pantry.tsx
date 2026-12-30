@@ -4,21 +4,23 @@ import { Fragment } from "react";
 import { buyItem, consumeItem, equipItem, sellItem, upgradeGear } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { EscapeButton } from "@/components/escape-button";
+import { EventStay } from "@/components/event-card";
 import { DropChance, GearEffectLines, RarityBadge, UpgradeBadge } from "@/components/gear-details";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
+import { activeEvent, isEventItem } from "@/lib/events";
 import { formatMs } from "@/lib/format-ms";
 import { nextDailyReset } from "@/lib/game-day";
 import { percent } from "@/lib/fight-rules";
 import {
   UPGRADE,
   floorToBeat,
-  gearStats,
   lootSource,
   salePrice,
   spareCopies,
   upgradePrice,
+  wornPiece,
 } from "@/lib/gear";
 import {
   DRINKS_PER_DAY,
@@ -40,12 +42,15 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     profile.equipped_weapon_id === item.id || profile.equipped_armor_id === item.id;
   const gear = isGear(item);
   const valuable = item.kind === "valuable";
-  const canUpgrade = gear && item.rarity !== null && owned > 0;
+  const seasonal = isEventItem(item);
+  const canUpgrade = gear && item.floor !== null && item.rarity !== null && owned > 0;
   const name = itemName(lang, item);
   const price = itemPrice(item, profile.level);
   const drinks = isDrink(item) ? drinksLeft(profile, game.now) : null;
   const enoughDrinks = drinks === null || drinks >= drinkCount(item);
-  const stats = gearStats(item, upgrades);
+  const worn = wornPiece(profile, game.items, game.inventory, item);
+  const { stats } = worn;
+  const eventDrop = activeEvent(game.now)?.drops.find(({ slug }) => slug === item.slug);
   const lockout =
     item.clears_hospital && game.hospitalActive
       ? "hospital"
@@ -85,6 +90,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             : profile.cash < price
               ? t("reason.cash", { n: price - profile.cash })
               : null);
+  const lockable = item.effects.life || item.effects.nerve_hours;
   const useReason =
     noKey ??
     (owned < 1
@@ -93,9 +99,9 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         ? t("reason.notHospital")
         : item.clears_jail && !game.jailActive
           ? t("reason.notJail")
-          : item.effects.life && game.hospitalActive
+          : lockable && game.hospitalActive
             ? t("reason.hospital")
-            : item.effects.life && game.jailActive
+            : lockable && game.jailActive
               ? t("reason.jail")
               : enoughDrinks
                 ? null
@@ -173,7 +179,15 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
           )}
         </div>
       ) : null}
-      <GearEffectLines item={item} />
+      <GearEffectLines effects={item.effects} />
+      {worn.source ? (
+        <p className="text-sm">{t("gear.copies", { item: itemName(lang, worn.source) })}</p>
+      ) : null}
+      {eventDrop ? (
+        <p className="muted text-sm">
+          <EventStay drop={eventDrop} />
+        </p>
+      ) : null}
       {rarity && item.floor ? (
         <p className="muted text-sm">
           {t("gear.drop", { floor: item.floor })}{" "}
@@ -203,16 +217,18 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
       <div className="card-actions">
         {lockout ? (
           <EscapeButton id={escapeId} item={item} lockout={lockout} game={game} />
-        ) : (
-          <div className="grid grid-cols-2 gap-4">
-            <ActionButton
-              id={`item:${item.id}/buy`}
-              tone="mint"
-              label={t("shop.buy")}
-              description={name}
-              reason={buyReason}
-              action={() => buyItem(item.id)}
-            />
+        ) : item.kind === "keepsake" ? null : (
+          <div className={`grid gap-4 ${seasonal ? "" : "grid-cols-2"}`}>
+            {seasonal ? null : (
+              <ActionButton
+                id={`item:${item.id}/buy`}
+                tone="mint"
+                label={t("shop.buy")}
+                description={name}
+                reason={buyReason}
+                action={() => buyItem(item.id)}
+              />
+            )}
             {valuable ? (
               sell
             ) : !gear ? (
@@ -258,10 +274,14 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
 export function AreaPantry({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
   const snacks = game.items.filter((item) => item.kind === "consumable");
-  const loot = game.items.filter((item) => item.kind === "perk" || item.kind === "valuable");
+  const owned = (item: Item) => copiesOf(game.inventory, item.id).quantity > 0;
+  const loot = game.items.filter(
+    (item) =>
+      item.kind !== "consumable" && !isGear(item) && (!isEventItem(item) || owned(item)),
+  );
   const gear = game.items
-    // Gear without a floor is old. Only the players who still have it see it.
-    .filter((item) => item.floor !== null || copiesOf(game.inventory, item.id).quantity > 0)
+    // Gear without a floor is old, or from an event. Only the players who have it see it.
+    .filter((item) => item.floor !== null || owned(item))
     .sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0));
   return (
     <div className="grid grid-cols-1 gap-5">

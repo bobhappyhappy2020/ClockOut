@@ -1,6 +1,6 @@
 import type { Message, MessageKey } from "@/i18n/message";
 import { hasBeaten } from "@/lib/bosses";
-import { DETENTION_MS } from "@/lib/fight-rules";
+import { DETENTION_MS, LOW_FLOORS } from "@/lib/fight-rules";
 import { gameDay } from "@/lib/game-day";
 import { copiesOf, isGear, namedItem } from "@/lib/items";
 import type { GearEffects, InventoryRow, Item, ItemChange, Profile, Rarity } from "@/lib/types";
@@ -70,10 +70,10 @@ export function gearStats(item: Item, upgrades: number) {
   };
 }
 
-/** Copies that can be sold. One piece of gear always stays, and old gear has no spares. */
+/** Copies that can be sold. One piece of gear always stays. Old and event gear has no floor, and no spares. */
 export function spareCopies(item: Item, quantity: number): number {
   if (item.kind === "valuable") return quantity;
-  return isGear(item) && item.rarity ? Math.max(0, quantity - 1) : 0;
+  return isGear(item) && item.floor !== null ? Math.max(0, quantity - 1) : 0;
 }
 
 /** Why this piece cannot be upgraded, or null when it can. */
@@ -93,15 +93,52 @@ function equipped(profile: Profile, items: Item[]): Item[] {
   return items.filter((item) => worn.includes(item.id));
 }
 
+/** The owned piece with the most STR or DEF, upgrades included. Pieces that copy others do not count. */
+export function bestPiece(
+  profile: Profile,
+  items: Item[],
+  inventory: InventoryRow[],
+  kind: Item["kind"],
+): Item | undefined {
+  const power = (item: Item) => {
+    const { str, def } = gearStats(item, copiesOf(inventory, item.id).upgrades);
+    return kind === "weapon" ? str : def;
+  };
+  return items
+    .filter((item) => item.kind === kind && !item.effects.copy && !floorToBeat(profile, item))
+    .filter((item) => copiesOf(inventory, item.id).quantity > 0)
+    .sort((a, b) => power(b) - power(a))[0];
+}
+
+/** What a piece is worth when worn. `source` is the one it copies, for event gear that does. */
+export function wornPiece(
+  profile: Profile,
+  items: Item[],
+  inventory: InventoryRow[],
+  item: Item,
+): { stats: ReturnType<typeof gearStats>; effects: GearEffects; source?: Item } {
+  const { copy } = item.effects;
+  const source = copy ? bestPiece(profile, items, inventory, item.kind) : undefined;
+  const numbers = source ?? item;
+  return {
+    stats: gearStats(numbers, copiesOf(inventory, numbers.id).upgrades),
+    effects: copy === "all" ? { ...source?.effects, ...item.effects } : item.effects,
+    source,
+  };
+}
+
+/** What the worn gear adds. Some gives more on the low floors, so a fight passes its floor. */
 export function equippedBonuses(
   profile: Profile,
   items: Item[],
   inventory: InventoryRow[],
+  floor = Infinity,
 ): { str: number; def: number; spd: number; dex: number } {
   const total = { str: 0, def: 0, spd: 0, dex: 0 };
   for (const item of equipped(profile, items)) {
-    const stats = gearStats(item, copiesOf(inventory, item.id).upgrades);
-    total.str += stats.str;
+    const { stats, effects } = wornPiece(profile, items, inventory, item);
+    const extra = floor <= LOW_FLOORS ? (effects.low_str ?? 0) : 0;
+    total.str += Math.round(stats.str * (1 + extra));
     total.def += stats.def;
     total.spd += stats.spd;
     total.dex += stats.dex;
@@ -110,8 +147,13 @@ export function equippedBonuses(
 }
 
 /** No effect is shared between weapons and armor, so nothing is overwritten. */
-export function equippedEffects(profile: Profile, items: Item[]): GearEffects {
-  return Object.assign({}, ...equipped(profile, items).map((item) => item.effects));
+export function equippedEffects(
+  profile: Profile,
+  items: Item[],
+  inventory: InventoryRow[],
+): GearEffects {
+  const worn = equipped(profile, items);
+  return Object.assign({}, ...worn.map((item) => wornPiece(profile, items, inventory, item).effects));
 }
 
 /**

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { type BarId, type BarRefill, barRefill } from "@/lib/bar-refill";
+import { clearLeftovers } from "@/lib/events";
+import { withChanges } from "@/lib/items";
 import { applyRegen } from "@/lib/regen";
 import type { GameSnapshot } from "@/lib/types";
 
@@ -43,8 +45,11 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
     const now = snapshot.serverNow + elapsed;
     const { profile, jailActive, hospitalActive, jailRemainingMs, hospitalRemainingMs } =
       applyRegen(snapshot.profile, now);
+    const { items, inventory } = snapshot;
+    const leftovers = clearLeftovers(profile, items, inventory, now);
     return {
       ...snapshot,
+      inventory: withChanges(inventory, leftovers.items),
       now,
       profile,
       jailActive,

@@ -16,6 +16,7 @@ import { resolveFight } from "@/lib/combat";
 import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
+import { eventCash, eventLoot, eventThrow } from "@/lib/events";
 import { formatMs } from "@/lib/format-ms";
 import {
   afterFight,
@@ -50,6 +51,7 @@ import {
   planEscape,
   purchaseRefusal,
   takeDrink,
+  withChanges,
 } from "@/lib/items";
 import {
   BATHROOM_COOLDOWN_MS,
@@ -58,6 +60,7 @@ import {
   applyLevelUps,
   clamp,
   spendBar,
+  topUpNerve,
 } from "@/lib/regen";
 import { rollFloat, rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
@@ -99,7 +102,7 @@ function refuse(
  * profile in memory, then save everything at once. If another request saved
  * first, the unsaved result is thrown away and the action starts again from the
  * fresh row, so `play` must not write anything itself. It only adds the XP:
- * levels are worked out here.
+ * levels are worked out here, and so is what an event that is over left behind.
  */
 async function takeTurn(
   fallback: MessageKey,
@@ -121,9 +124,15 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, success, items, effects, fight } = turn;
-      const message = withLevelUp(turn.message, player.profile);
-      if (await commitAction(player.profile, kind, message, items)) {
+      const { kind, success, items = [], effects, fight } = turn;
+      const { leftovers } = player;
+      const message = withLevelUp(
+        { ...turn.message, more: [...(turn.message.more ?? []), ...leftovers.notes] },
+        player.profile,
+      );
+      topUpNerve(player.profile, player.now);
+      const changes = [...leftovers.items, ...items];
+      if (await commitAction(player.profile, kind, message, changes)) {
         revalidatePath("/");
         return {
           ok: true,
@@ -166,7 +175,7 @@ export async function signOutAction() {
 
 export async function commitCrime(crimeId: string): Promise<ActionResult> {
   return takeTurn("err.crime", (player): Turn => {
-    const { profile, now } = player;
+    const { profile, items, inventory, now } = player;
     const crime = getCrime(crimeId);
     if (!crime) return refuse("err.unknownCrime");
     const blocked = blockedByStatus(player);
@@ -186,13 +195,20 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       const cash = rollRange(crime.cashMin, crime.cashMax);
       profile.cash += cash;
       profile.xp += crime.xp;
+      const extra = eventCash(profile, items, inventory, cash, now);
+      const loot = eventLoot(profile, items, inventory, "slack", now, rollFloat);
       return {
         kind: "crime",
         success: true,
         message: {
           key: `crime.${crime.id}.success`,
-          more: [{ key: "log.crime.gain", params: { cash, xp: crime.xp } }],
+          more: [
+            { key: "log.crime.gain", params: { cash, xp: crime.xp } },
+            ...extra,
+            ...loot.notes,
+          ],
         },
+        items: loot.items,
       };
     }
 
@@ -251,8 +267,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     startBossWait(profile, boss, now);
     spendBar(profile, "energy", energyCost, now);
 
-    const bonus = equippedBonuses(profile, items, inventory);
-    const effects = equippedEffects(profile, items);
+    const bonus = equippedBonuses(profile, items, inventory, floor);
+    const effects = equippedEffects(profile, items, inventory);
+    const throws = eventThrow(items, inventory, now);
     const outcome = resolveFight(
       {
         name: profile.username,
@@ -264,6 +281,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         dexterity: profile.dexterity + bonus.dex,
         cash: profile.cash,
         effects,
+        throws,
       },
       boss,
       rollFloat,
@@ -282,6 +300,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     spendBar(profile, "life", profile.life - outcome.playerHp, now);
     profile.happy = clamp(profile.happy - outcome.happyLost, 0, profile.happy_max);
     profile.cash -= outcome.cashLost;
+    const thrown = throws && outcome.thrown ? [{ id: throws.item.id, delta: -1 }] : [];
     const after = afterFight(profile, effects, outcome.revived, now, rollFloat);
 
     if (!outcome.won) {
@@ -293,11 +312,13 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         kind: "boss",
         success: false,
         message: { key: "log.boss.lose", ...namedBoss(boss), more },
+        items: thrown,
         fight,
       };
     }
 
     const { cash, xp } = bossReward(profile, boss);
+    const extra = eventCash(profile, items, inventory, cash, now);
     profile.cash += cash;
     profile.xp += xp;
     const firstClear = !hasBeaten(profile, floor);
@@ -310,6 +331,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       unlock.push({ key: "log.boss.unlock", params: { floor: floor + 1 } });
     }
     const loot = winLoot(profile, items, inventory, floor, rollFloat);
+    const changes = [...thrown, ...loot.items];
+    const held = withChanges(inventory, changes);
+    const seasonal = eventLoot(profile, items, held, "boss", now, rollFloat);
     const { params, refs } = namedBoss(boss);
     return {
       kind: "boss",
@@ -318,9 +342,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         key: "log.boss.win",
         params: { ...params, cash, xp },
         refs,
-        more: [...unlock, ...after, ...loot.notes],
+        more: [...unlock, ...after, ...extra, ...loot.notes, ...seasonal.notes],
       },
-      items: loot.items,
+      items: [...changes, ...seasonal.items],
       fight,
     };
   });
@@ -358,16 +382,18 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     if (!item) return refuse("err.itemMissing");
     if (isGear(item)) return refuse("err.equipInstead");
     if (item.kind === "valuable") return refuse("err.sellInstead");
+    if (item.kind === "keepsake") return refuse("err.keepsake");
     if (copiesOf(inventory, item.id).quantity < 1) return refuse("err.notOwned");
     if (item.clears_hospital && !hospitalActive) return refuse("err.mcOnly");
     if (item.clears_jail && !jailActive) return refuse("err.pillOnly");
-    // Healing does not end a lockout, so it would be wasted there.
-    const blocked = item.effects.life ? blockedByStatus(player) : null;
+    // Neither healing nor Audacity ends a lockout, so both would be wasted there.
+    const { life, nerve_hours } = item.effects;
+    const blocked = life || nerve_hours ? blockedByStatus(player) : null;
     if (blocked) return { refused: blocked };
     const refused = isDrink(item) ? takeDrink(profile, item, now) : null;
     if (refused) return { refused, over: true };
 
-    const more = applyItem(profile, item);
+    const more = applyItem(profile, item, now);
 
     return {
       kind: "item",

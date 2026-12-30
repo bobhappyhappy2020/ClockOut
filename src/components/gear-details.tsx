@@ -35,9 +35,9 @@ export function DropChance({ item, profile }: { item: Item & { rarity: Rarity };
 }
 
 /** What an item does besides its stats, one line each. */
-export function GearEffectLines({ item }: { item: Item }) {
+export function GearEffectLines({ effects }: Pick<Item, "effects">) {
   const { render } = useLanguage();
-  return describeEffects(item.effects).map((note) => (
+  return describeEffects(effects).map((note) => (
     <p key={note.key + (note.params?.type ?? "")} className="text-sm">
       {render(note)}
     </p>

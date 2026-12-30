@@ -28,6 +28,8 @@ grant usage, select on all sequences in schema public to service_role;
 --    boss_wins: how often each floor was beaten.
 --    drop_misses: wins since each piece of gear last dropped, by item id.
 --    payout_day: the last day the Golden Parachute paid out.
+--    event: what the player got from the event that is on, for its limits.
+--    boosts: what a used Weekend Pass or Salary Memo still does.
 
 alter table public.profiles
   add column if not exists life_updated_at timestamptz not null default now(),
@@ -38,7 +40,9 @@ alter table public.profiles
   add column if not exists drinks_day date,
   add column if not exists boss_wins jsonb not null default '{}',
   add column if not exists drop_misses jsonb not null default '{}',
-  add column if not exists payout_day date;
+  add column if not exists payout_day date,
+  add column if not exists event jsonb not null default '{}',
+  add column if not exists boosts jsonb not null default '{}';
 
 -- Levels now cost more XP each, so totals can outgrow an integer.
 alter table public.profiles alter column xp type bigint;
@@ -78,12 +82,12 @@ alter table public.player_inventory
   add column if not exists upgrades integer not null default 0 check (upgrades >= 0);
 
 -- perk: something to use that only came with upgrades and loot. valuable: only good
--- for selling. The game that is live until the deploy does not know these kinds, so
--- it neither shows nor uses them.
+-- for selling. keepsake: does something by being owned, while its event is on. A game
+-- from before one of these kinds neither shows nor uses it.
 alter table public.items
   drop constraint if exists items_kind_check,
   add constraint items_kind_check
-    check (kind in ('consumable', 'weapon', 'armor', 'perk', 'valuable'));
+    check (kind in ('consumable', 'weapon', 'armor', 'perk', 'valuable', 'keepsake'));
 
 -- 3. Saving.
 
@@ -179,6 +183,8 @@ begin
     boss_wins = n.boss_wins,
     drop_misses = n.drop_misses,
     payout_day = n.payout_day,
+    event = n.event,
+    boosts = n.boosts,
     updated_at = now()
   where id = p_user;
 
@@ -464,7 +470,35 @@ insert into public.items (
    'Ticks loudly. The second hand goes backwards.', 0, 8, '{}', false)
 on conflict (id) do nothing;
 
--- 10. Whoever beat the CEO while he was on Floor 5 has beaten that floor. They keep
+-- 10. Items for the seasonal events. Nothing starts here: an event only runs on the
+--     dates in the game's code, and nobody can get these on any other day.
+
+-- Event items. Which event brings each one, when and how often is in src/lib/events.ts.
+-- None of them is in the shop, and none belongs to a floor.
+insert into public.items (
+  id, slug, name, name_zh, kind, price, description, rarity, effects, sold
+) values
+  (33, 'rm5-note', 'RM5 Note', '五令吉纸币', 'valuable', 100,
+   'All of it, from the boss himself.', null, '{}', false),
+  (34, 'bak-kwa', 'Bak Kwa / Nian Gao', '肉干 / 年糕', 'perk', 0,
+   'From the box in the pantry that nobody was meant to open yet.', null, '{"happy": 1, "life": 0.5}', false),
+  (35, 'auntie-shield', 'Auntie''s Interrogation Shield', '七大姑八大姨防御盾', 'armor', 0,
+   'After "when are you getting married", office gossip is nothing.', 'epic', '{"copy": "stats", "halve": ["gossip"]}', false),
+  (36, 'pantry-chocolate', 'Crying in the Pantry Chocolate', '茶水间哭泣巧克力', 'perk', 0,
+   'Best eaten between the fridge and the wall.', null, '{"life": 1}', false),
+  (37, 'bouquet', 'Passive-Aggressive Bouquet', '阴阳怪气花束', 'weapon', 0,
+   'The card says "No worries if not!"', null, '{"copy": "all", "low_str": 0.1}', false),
+  (38, 'salary-memo', 'Fake "Salary Increment" Memo', '假加薪通知', 'perk', 0,
+   'Signed by someone called April.', null, '{"nerve_hours": 1}', false),
+  (39, 'flag-lanyard', 'Flag-Printed Lanyard', '国旗挂绳', 'keepsake', 0,
+   'Nobody questions a person this patriotic.', null, '{"cash": 0.1}', false),
+  (40, 'weekend-pass', 'Extra Long Weekend Pass', '超长周末通行证', 'perk', 0,
+   'Two public holidays, one annual leave, nine days off.', null, '{"refill_hours": 24}', false),
+  (41, 'santa-mug', 'Ugly Secret Santa Mug', '圣诞丑杯', 'keepsake', 0,
+   'The gift limit was $10. They spent $2.', null, '{"throw": 2}', false)
+on conflict (id) do nothing;
+
+-- 11. Whoever beat the CEO while he was on Floor 5 has beaten that floor. They keep
 --     their title and go on to Floor 6. Then wins from before they were counted,
 --     and the new version for owners of the old keyboard or headphones who have
 --     already beaten Floor 4 or 5.

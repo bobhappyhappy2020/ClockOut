@@ -12,6 +12,16 @@ export function gameDay(now: number): string {
   return malaysiaClock(now).toISOString().slice(0, 10);
 }
 
+/** When a game day starts, in epoch milliseconds. */
+export function dayStart(day: string): number {
+  return Date.parse(`${day}T00:00:00Z`) - MALAYSIA_OFFSET_MS;
+}
+
+/** When a game day is over: the first moment of the one after it. */
+export function dayEnd(day: string): number {
+  return dayStart(day) + DAY_MS;
+}
+
 /** When the next game day starts, in epoch milliseconds. Always later than `now`. */
 export function nextDailyReset(now: number): number {
   const daysStarted = Math.floor((now + MALAYSIA_OFFSET_MS) / DAY_MS) + 1;

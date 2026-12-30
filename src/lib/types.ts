@@ -1,7 +1,10 @@
 import type { Message } from "@/i18n/message";
 
-/** A perk is used up like a consumable. A valuable is only good for selling. */
-export type ItemKind = "consumable" | "weapon" | "armor" | "perk" | "valuable";
+/**
+ * A perk is used up like a consumable. A valuable is only good for selling. A
+ * keepsake works by being owned, while the event it comes from is on.
+ */
+export type ItemKind = "consumable" | "weapon" | "armor" | "perk" | "valuable" | "keepsake";
 
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
 
@@ -44,6 +47,18 @@ export type PerkEffects = {
   happy?: number;
   /** How many of the daily drinks it counts as, when that is not one. */
   drinks?: number;
+  /** For this many hours, Coffee and Mental Health refill faster. */
+  refill_hours?: number;
+  /** One more full Audacity bar, to use within this many hours. */
+  nerve_hours?: number;
+};
+
+/** `items.effects` of a keepsake. */
+export type KeepsakeEffects = {
+  /** Extra share of the cash from bosses and Slack Off. */
+  cash?: number;
+  /** One is thrown per fight. The first hit does this many times the damage. */
+  throw?: number;
 };
 
 /** `items.effects` of gear. Chances and shares are from 0 to 1. */
@@ -84,6 +99,12 @@ export type GearEffects = {
   revive?: number;
   /** Cash for coming back, once per game day. */
   payout?: number;
+  /** Takes its stats from the best other piece of its kind that the player has, or its effects too. */
+  copy?: "stats" | "all";
+  /** Extra share of its own STR on the low floors. */
+  low_str?: number;
+  /** Signatures that do half their damage. */
+  halve?: SignatureType[];
 };
 
 export type Item = {
@@ -107,7 +128,7 @@ export type Item = {
   /** The boss that drops it, who has to be beaten to buy or wear it. */
   floor: number | null;
   rarity: Rarity | null;
-  effects: GearEffects & PerkEffects;
+  effects: GearEffects & PerkEffects & KeepsakeEffects;
   /** False for what the shop does not sell. */
   sold: boolean;
   /** Old gear only: what it turns into once that piece's floor is beaten. */
@@ -138,6 +159,26 @@ export type Boss = {
   signature: Signature | null;
   /** Chance that a normal hit is critical. */
   crit: number;
+};
+
+/** What a player got from one event. The keys of `today`, `got` and `misses` are `EventDrop.slug`. */
+export type EventTally = {
+  /** The day the event started, so next year's starts from nothing. */
+  from: string;
+  /** The game day that `today` counts. */
+  day: string;
+  today: Record<string, number>;
+  got: Record<string, number>;
+  /** Wins since each drop last came. */
+  misses: Record<string, number>;
+};
+
+/** What a used perk still does. */
+export type Boosts = {
+  /** Coffee and Mental Health refill faster between these two moments. */
+  refill?: { from: string; until: string };
+  /** Audacity left on top of the bar. */
+  nerve?: { left: number; until: string };
 };
 
 export type Profile = {
@@ -185,6 +226,9 @@ export type Profile = {
   drop_misses: Record<string, number>;
   /** The last game day that gear paid for coming back in a fight. */
   payout_day: string | null;
+  /** The last event that dropped something. Read it with `eventTally`. */
+  event: Partial<EventTally>;
+  boosts: Boosts;
 };
 
 export type InventoryRow = {
@@ -281,7 +325,8 @@ export type FightWord =
   | "slides"
   | "half"
   | "reflected"
-  | "revived";
+  | "revived"
+  | "thrown";
 
 /** What is still active after a turn, and for how many turns. */
 export type FightStatus = {

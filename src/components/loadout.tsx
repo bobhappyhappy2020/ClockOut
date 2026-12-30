@@ -5,7 +5,7 @@ import { GearEffectLines, UpgradeBadge } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { formatNumber } from "@/i18n/number";
 import { itemName } from "@/i18n/message";
-import { equippedBonuses } from "@/lib/gear";
+import { equippedBonuses, wornPiece } from "@/lib/gear";
 import { copiesOf } from "@/lib/items";
 import type { GameSnapshot } from "@/lib/types";
 
@@ -25,7 +25,11 @@ function Slot({ id, kind, game }: { id: number | null; kind: "weapon" | "armor";
           {item ? itemName(lang, item) : t(kind === "weapon" ? "gear.noWeapon" : "gear.noArmor")}{" "}
           {item ? <UpgradeBadge upgrades={copiesOf(game.inventory, item.id).upgrades} /> : null}
         </p>
-        {item ? <GearEffectLines item={item} /> : null}
+        {item ? (
+          <GearEffectLines
+            effects={wornPiece(game.profile, game.items, game.inventory, item).effects}
+          />
+        ) : null}
       </div>
     </div>
   );

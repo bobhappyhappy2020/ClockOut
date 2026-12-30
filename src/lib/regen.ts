@@ -1,3 +1,5 @@
+import type { Boosts } from "@/lib/types";
+
 export const ENERGY_REGEN_MS = 2 * 60 * 1000;
 export const NERVE_REGEN_MS = 5 * 60 * 1000;
 /**
@@ -8,6 +10,8 @@ export const LIFE_REGEN_MS = 6 * 60 * 1000;
 export const HOSPITAL_MS = 8 * 60 * 1000;
 export const BATHROOM_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 export const BATHROOM_HAPPY = 20;
+/** How many times as fast Coffee and Mental Health refill while `boosts.refill` runs. */
+export const FAST_REFILL = 2;
 
 export type RegeneratingProfile = {
   energy: number;
@@ -23,6 +27,7 @@ export type RegeneratingProfile = {
   life_updated_at: string;
   jail_until: string | null;
   hospital_until: string | null;
+  boosts?: Boosts;
 };
 
 type RegenBar = "energy" | "nerve" | "life";
@@ -41,6 +46,36 @@ function parseTime(value: string | null | undefined, fallback: number): number {
   return Number.isFinite(ms) ? ms : fallback;
 }
 
+/** When this bar refills faster. Nothing speeds up Audacity. */
+export function fastRefill(
+  { boosts }: RegeneratingProfile,
+  bar: RegenBar,
+): { from: number; until: number } | null {
+  if (!boosts?.refill || bar === "nerve") return null;
+  return { from: Date.parse(boosts.refill.from), until: Date.parse(boosts.refill.until) };
+}
+
+/** Refill time between two moments. Time in the fast window counts more than once. */
+function refillTime(from: number, to: number, fast: ReturnType<typeof fastRefill>): number {
+  const inside = fast ? Math.max(0, Math.min(to, fast.until) - Math.max(from, fast.from)) : 0;
+  return to - from + inside * (FAST_REFILL - 1);
+}
+
+/** The moment when `amount` of refill time has gone by since `start`. */
+export function refillMoment(
+  start: number,
+  amount: number,
+  fast: ReturnType<typeof fastRefill>,
+): number {
+  if (!fast || start >= fast.until) return start + amount;
+  const before = Math.max(0, fast.from - start);
+  if (amount <= before) return start + amount;
+  const enters = start + before;
+  const inside = (amount - before) / FAST_REFILL;
+  if (enters + inside <= fast.until) return enters + inside;
+  return fast.until + amount - refillTime(start, fast.until, fast);
+}
+
 function regenBar(
   profile: RegeneratingProfile,
   bar: RegenBar,
@@ -56,9 +91,10 @@ function regenBar(
   // A stamp from the future counts as now. Spending does not reset the stamp,
   // so without this it would freeze the bar.
   const last = Math.min(now, parseTime(profile[`${bar}_updated_at`], now));
-  const ticks = Math.floor((now - last) / intervalMs);
+  const fast = fastRefill(profile, bar);
+  const ticks = Math.floor(refillTime(last, now, fast) / intervalMs);
   profile[bar] = Math.min(max, profile[bar] + ticks);
-  profile[`${bar}_updated_at`] = new Date(last + ticks * intervalMs).toISOString();
+  profile[`${bar}_updated_at`] = new Date(refillMoment(last, ticks * intervalMs, fast)).toISOString();
 }
 
 /**
@@ -77,6 +113,16 @@ export function spendBar(
     profile[`${bar}_updated_at`] = new Date(now).toISOString();
   }
   profile[bar] = Math.max(0, profile[bar] - amount);
+}
+
+/** Fills the Audacity bar from `boosts.nerve`. Call it once an action is over, level-up included. */
+export function topUpNerve(profile: RegeneratingProfile, now: number): void {
+  const extra = profile.boosts?.nerve;
+  if (!extra || !(Date.parse(extra.until) > now)) return;
+  const points = Math.min(extra.left, profile.nerve_max - profile.nerve);
+  if (points <= 0) return;
+  profile.nerve += points;
+  profile.boosts = { ...profile.boosts, nerve: { ...extra, left: extra.left - points } };
 }
 
 const XP_STEP = 80;

@@ -12,6 +12,7 @@ import { AreaDesk } from "@/components/area-desk";
 import { AreaPantry } from "@/components/area-pantry";
 import { AreaSlack } from "@/components/area-slack";
 import { AreaTraining } from "@/components/area-training";
+import { EventCard } from "@/components/event-card";
 import { FightModal, LastFightContext } from "@/components/fight-modal";
 import { Hud } from "@/components/hud";
 import { useLanguage } from "@/components/language-provider";
@@ -141,6 +142,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
               </p>
             )}
             <LockBanner game={game} />
+            <EventCard game={game} area={tab} />
             <LastFightContext.Provider value={lastFight}>
               <View key={tab} game={game} />
             </LastFightContext.Provider>

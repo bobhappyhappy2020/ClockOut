@@ -17,6 +17,10 @@ export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId })
     if (refill.state === "filling") return formatMs(refill.nextMs);
     return t(refill.state === "paused" ? "rail.paused" : "rail.full");
   };
+  const { refill, nerve } = game.profile.boosts;
+  const left = (until = "") => Math.max(0, Date.parse(until) - game.now) || 0;
+  const fast = left(refill?.until);
+  const extra = nerve?.left ? left(nerve.until) : 0;
   const timers = [
     [t("rail.nextEnergy"), nextPoint("energy")],
     [t("rail.nextNerve"), nextPoint("nerve")],
@@ -25,6 +29,15 @@ export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId })
       t("rail.stall"),
       game.bathroomRemainingMs ? formatMs(game.bathroomRemainingMs) : t("rail.stallFree"),
     ],
+    ...(fast ? [[t("rail.fastRefill"), formatMs(fast)]] : []),
+    ...(extra
+      ? [
+          [
+            t("rail.extraNerve"),
+            t("rail.extraNerveLeft", { n: nerve?.left ?? 0, time: formatMs(extra) }),
+          ],
+        ]
+      : []),
   ];
   return (
     <aside className="rail" data-area={area}>
