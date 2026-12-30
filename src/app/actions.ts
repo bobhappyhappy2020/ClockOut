@@ -19,7 +19,7 @@ import {
   saveProfile,
   writeLog,
 } from "@/lib/game";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, clamp } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, clamp, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult, Boss, Item, TrainStat } from "@/lib/types";
@@ -81,9 +81,8 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       return fail("err.nerve");
     }
 
-    const nowIso = new Date().toISOString();
-    profile.nerve -= crime.nerveCost;
-    profile.nerve_updated_at = nowIso;
+    const now = Date.now();
+    spendBar(profile, "nerve", crime.nerveCost, now);
 
     const chance = clamp(
       crime.successChance + Math.floor(profile.dexterity / 8) + Math.floor(profile.nerve_max / 10),
@@ -110,7 +109,7 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       return { ok: true, success: true, message, effects: profileEffects(before, profile) };
     }
 
-    profile.life = clamp(profile.life - crime.failLife, 0, profile.life_max);
+    spendBar(profile, "life", crime.failLife, now);
     const more: Message[] = [];
     const message: Message = {
       key: "log.crime.fail",
@@ -120,11 +119,10 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
     };
 
     if (profile.life <= 0) {
-      profile.life = 0;
-      profile.hospital_until = new Date(Date.now() + HOSPITAL_MS).toISOString();
+      profile.hospital_until = new Date(now + HOSPITAL_MS).toISOString();
       more.push({ key: "log.crime.burnout" });
     } else if (crime.jailChance > 0 && rollPercent() <= crime.jailChance) {
-      profile.jail_until = new Date(Date.now() + crime.jailMs).toISOString();
+      profile.jail_until = new Date(now + crime.jailMs).toISOString();
       more.push({ key: "log.crime.pip" });
     }
 
@@ -150,8 +148,7 @@ export async function trainStat(stat: TrainStat): Promise<ActionResult> {
     const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
     const gain = Math.max(1, Math.round(1 + morale * 2 + rollRange(0, 1)));
 
-    profile.energy -= TRAIN_COST;
-    profile.energy_updated_at = new Date().toISOString();
+    spendBar(profile, "energy", TRAIN_COST, Date.now());
     profile[stat] += gain;
     profile.happy = clamp(profile.happy - 1, 0, profile.happy_max);
 
@@ -196,8 +193,8 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       .maybeSingle();
     if (error || !boss) return fail("err.bossMissing");
 
-    profile.energy -= energyCost;
-    profile.energy_updated_at = new Date().toISOString();
+    const now = Date.now();
+    spendBar(profile, "energy", energyCost, now);
 
     const bonus = equippedBonuses(profile, items);
     const outcome = resolveFight(
@@ -221,7 +218,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       turns: outcome.turns,
       log: outcome.log,
     };
-    profile.life = outcome.playerHp;
+    spendBar(profile, "life", profile.life - outcome.playerHp, now);
 
     if (outcome.won) {
       profile.cash += boss.cash_reward;
@@ -256,8 +253,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       };
     }
 
-    profile.life = 0;
-    profile.hospital_until = new Date(Date.now() + HOSPITAL_MS).toISOString();
+    profile.hospital_until = new Date(now + HOSPITAL_MS).toISOString();
     const message: Message = { key: "log.boss.lose", ...namedBoss(boss) };
     await saveProfile(profile);
     await writeLog(userId, "boss", encodeMessage(message));
@@ -347,9 +343,6 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
     profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
     profile.life = clamp(profile.life + item.life_delta, 0, profile.life_max);
-    if (item.energy_delta > 0) {
-      profile.energy_updated_at = new Date().toISOString();
-    }
 
     const message: Message = { key: "log.item.use", ...namedItem(item) };
     await saveProfile(profile);

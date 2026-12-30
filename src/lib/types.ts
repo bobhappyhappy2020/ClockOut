@@ -61,6 +61,7 @@ export type Profile = {
   equipped_armor_id: number | null;
   energy_updated_at: string;
   nerve_updated_at: string;
+  life_updated_at: string;
   jail_until: string | null;
   hospital_until: string | null;
   bathroom_ready_at: string | null;
