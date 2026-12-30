@@ -3,6 +3,7 @@ import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { findAccount, verifiedPlayerId } from "@/lib/supabase/session";
 import type {
   ActionLog,
   Boss,
@@ -33,14 +34,11 @@ export async function requireUser() {
     return { error: "Supabase is not configured." as const, user: null, supabase: null };
   }
   const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user) {
+  const id = await verifiedPlayerId(supabase);
+  if (!id) {
     return { error: "Not signed in." as const, user: null, supabase };
   }
-  return { error: null, user, supabase };
+  return { error: null, user: { id }, supabase };
 }
 
 async function ensureProfile(userId: string, email: string | undefined, username?: string) {
@@ -89,6 +87,11 @@ export async function loadGameSnapshot(): Promise<
   }
 
   if (!profile) {
+    // Either a new account without a save file, or a deleted one.
+    const account = await findAccount(supabase);
+    if (!account) {
+      return { ok: false, reason: "unauthenticated", message: "Not signed in." };
+    }
     if (!isServiceRoleConfigured()) {
       return {
         ok: false,
@@ -98,10 +101,10 @@ export async function loadGameSnapshot(): Promise<
       };
     }
     await ensureProfile(
-      auth.user.id,
-      auth.user.email,
-      typeof auth.user.user_metadata?.username === "string"
-        ? auth.user.user_metadata.username
+      account.id,
+      account.email,
+      typeof account.user_metadata?.username === "string"
+        ? account.user_metadata.username
         : undefined,
     );
     const retry = await supabase
