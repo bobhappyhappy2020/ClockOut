@@ -753,7 +753,8 @@
   }
 
   /* Room for "1,000/1,000" beside the name of the bar. */
-  .vitals .bar-label {
+  .vitals .bar-label,
+  .fight-bars .bar-label {
     gap: 0.15rem;
   }
 
@@ -1391,11 +1392,11 @@
     gap: 0.25rem 1rem;
   }
 
-  /* A boss has far more HP than a player, so its numbers need more room. */
-  @media (max-width: 24rem) {
-    .fight-bars {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      column-gap: 0.75rem;
+  /* Two numbers like "4,500/4,500" do not fit beside their names here. */
+  @media (max-width: 22rem) {
+    .fight-bars .bar-label {
+      flex-direction: column;
+      align-items: start;
     }
   }
 

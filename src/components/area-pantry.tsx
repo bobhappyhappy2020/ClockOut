@@ -53,10 +53,10 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     noKey ??
     (!consumable && owned > 0
       ? t("reason.owned")
-      : beat
-        ? t("reason.floor", { n: beat })
-        : !item.sold
-          ? t("reason.dropOnly")
+      : !item.sold
+        ? t("reason.dropOnly")
+        : beat
+          ? t("reason.floor", { n: beat })
           : profile.level < item.min_level
             ? t("reason.level", { n: item.min_level })
             : profile.cash < price
