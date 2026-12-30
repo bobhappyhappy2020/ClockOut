@@ -112,7 +112,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
   return (
     <ActionContext.Provider value={context}>
       <div className="shell">
-        <Hud profile={game.profile} />
+        <Hud game={game} />
         <div className="layout">
           <OfficeNav
             area={tab}

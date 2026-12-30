@@ -70,6 +70,8 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 
 ## Bars
 
+Pointing at a bar, tapping it, or focusing it with the keyboard shows when it will be full and when the next point comes. `src/lib/bar-refill.ts` works that out from the rules in `src/lib/regen.ts`.
+
 | Bar | Refills | Notes |
 |---|---|---|
 | Coffee / Sanity | +1 every 2 minutes | |
@@ -90,7 +92,7 @@ Players from before this curve have `profiles.xp_curve = 1`. `toCurrentCurve` in
 All of them are checked on the server and saved by the action that uses them up, so parallel requests cannot get past them.
 
 - **Bosses:** after a fight, won or lost, that boss is away for `bosses.wait_minutes`. The first win pays `cash_reward` and `xp_reward`; later wins pay the `repeat_` ones. All of it is data, in `schema.sql`.
-- **Drinks:** anything with `energy_delta` counts towards 5 a day, from 12:00 AM Malaysia time. The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
+- **Drinks:** anything with `energy_delta` counts towards 5 a day, and the count resets with the [game day](#game-day). The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
 
 ## Slack Off
 
@@ -99,6 +101,12 @@ The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers
 ## Training
 
 One press of Train runs as many sessions as the player typed, in one action and one save. `src/lib/training.ts` works out each session in order from the Happy the one before it left, so the result is the same as pressing Train that many times. The server refuses a count that is not a whole number of at least 1, or that current Coffee cannot pay for. It never runs fewer sessions than asked. Each session takes 20 Coffee and 3 Happy (`src/lib/costs.ts`); an empty Happy bar does not stop training, it only makes the gains small.
+
+## Game day
+
+The game day starts at 12:00 AM Malaysia time (UTC+8, no daylight saving) for every player, wherever they are. Anything daily must use `src/lib/game-day.ts`: `gameDay(now)` returns the current day as `YYYY-MM-DD`, and `nextDailyReset(now)` returns when the next one starts. Pass the server's time, never the device's.
+
+All times on screen are Malaysia time in AM/PM, formatted by `src/i18n/time.ts`. The clock in the header starts from the server's time, so a wrong device clock or time zone does not change it.
 
 ## Languages
 

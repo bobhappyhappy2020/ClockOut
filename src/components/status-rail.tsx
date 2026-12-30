@@ -5,23 +5,22 @@ import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import type { AreaId } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
+import type { BarId } from "@/lib/bar-refill";
 import { formatMs } from "@/lib/format-ms";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId }) {
   const { t } = useLanguage();
   const locked = game.jailActive || game.hospitalActive;
+  const nextPoint = (bar: BarId) => {
+    const refill = game.refills[bar];
+    if (refill.state === "filling") return formatMs(refill.nextMs);
+    return t(refill.state === "paused" ? "rail.paused" : "rail.full");
+  };
   const timers = [
-    [t("rail.nextEnergy"), game.nextEnergyMs ? formatMs(game.nextEnergyMs) : t("rail.full")],
-    [t("rail.nextNerve"), game.nextNerveMs ? formatMs(game.nextNerveMs) : t("rail.full")],
-    [
-      t("rail.nextLife"),
-      game.hospitalActive
-        ? t("rail.paused")
-        : game.nextLifeMs
-          ? formatMs(game.nextLifeMs)
-          : t("rail.full"),
-    ],
+    [t("rail.nextEnergy"), nextPoint("energy")],
+    [t("rail.nextNerve"), nextPoint("nerve")],
+    [t("rail.nextLife"), nextPoint("life")],
     [
       t("rail.stall"),
       game.bathroomRemainingMs ? formatMs(game.bathroomRemainingMs) : t("rail.stallFree"),
@@ -62,7 +61,7 @@ export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId })
       </section>
       <section className="sticky-note rail-memo">
         <h2 className="label">{t("rail.memo")}</h2>
-        <MemoList logs={game.logs} limit={5} />
+        <MemoList logs={game.logs} now={game.now} limit={5} />
       </section>
     </aside>
   );

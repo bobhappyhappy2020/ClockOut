@@ -6,6 +6,8 @@ import { EscapeButton } from "@/components/escape-button";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
+import { formatMs } from "@/lib/format-ms";
+import { nextDailyReset } from "@/lib/game-day";
 import { DRINKS_PER_DAY, drinksLeft, isDrink, itemPrice } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
@@ -59,7 +61,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         : item.clears_jail && !game.jailActive
           ? t("reason.notJail")
           : drinks === 0
-            ? t("reason.drinks")
+            ? t("reason.drinks", { time: formatMs(nextDailyReset(game.now) - game.now) })
             : null);
   const equipReason =
     noKey ?? (owned < 1 ? t("reason.buyFirst") : equipped ? t("reason.equipped") : null);
