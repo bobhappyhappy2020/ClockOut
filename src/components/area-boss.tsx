@@ -2,6 +2,7 @@
 
 import { fightBoss } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
+import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
 import { lockReason } from "@/lib/lock-reason";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
@@ -101,6 +102,7 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
                 action={() => fightBoss(boss.floor)}
               />
               <ActionFeedback scope={`boss:${boss.floor}`} />
+              <LastFightButton floor={boss.floor} />
             </div>
           </article>
         );
