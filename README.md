@@ -85,6 +85,10 @@ Gaining a level raises all four maximums and fills all four bars. `takeTurn` doe
 
 The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers that unlock by level. The page and the server share that file, but only the server decides: it checks the level and makes every roll. Each action needs `name`, `blurb`, `success`, `fail` and `caught` text in both languages, and a sprite with the same id. When you remove an action, keep its name in the dictionary so old memos stay readable.
 
+## Training
+
+One press of Train runs as many sessions as the player typed, in one action and one save. `src/lib/training.ts` works out each session in order from the Happy the one before it left, so the result is the same as pressing Train that many times. The server refuses a count that is not a whole number of at least 1, or that current Coffee cannot pay for. It never runs fewer sessions than asked.
+
 ## Languages
 
 The interface shows one language at a time: English by default, Simplified Chinese from the Settings button. The choice is kept in `localStorage`.
@@ -121,7 +125,7 @@ npm test
 
 `npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
 
-`npm run test:races` fires parallel requests at the real Server Actions, and checks that locked Slack Off actions are refused. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+`npm run test:races` fires parallel requests at the real Server Actions, and checks that locked Slack Off actions and impossible training counts are refused. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
 
 ```bash
 npx supabase@3.8.0 start --workdir tests

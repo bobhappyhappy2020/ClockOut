@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
 import { resolveFight } from "@/lib/combat";
-import { TRAIN_COST, fightCost } from "@/lib/costs";
+import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
 import {
@@ -28,9 +28,10 @@ import {
   planEscape,
   purchaseRefusal,
 } from "@/lib/items";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, clamp, spendBar } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
+import { isTrainStat, planTraining } from "@/lib/training";
 import type {
   ActionEffects,
   ActionResult,
@@ -39,7 +40,6 @@ import type {
   TrainStat,
 } from "@/lib/types";
 
-const TRAIN_STATS: readonly TrainStat[] = ["strength", "defense", "speed", "dexterity"];
 const MAX_ATTEMPTS = 8;
 
 /** What an action decided. Nothing is saved until `takeTurn` commits it. */
@@ -184,31 +184,16 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
   });
 }
 
-export async function trainStat(stat: TrainStat): Promise<ActionResult> {
+/** Runs all `count` sessions and saves them together, or refuses and spends nothing. */
+export async function trainStat(stat: TrainStat, count: number): Promise<ActionResult> {
   return takeTurn("err.train", (player) => {
-    const { profile, now } = player;
-    if (!TRAIN_STATS.includes(stat)) return refuse("err.unknownTraining");
+    if (!isTrainStat(stat)) return refuse("err.unknownTraining");
     const blocked = blockedByStatus(player);
     if (blocked) return { refused: blocked };
-    if (profile.energy < TRAIN_COST) return refuse("err.energy");
 
-    const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
-    const gain = Math.max(1, Math.round(1 + morale * 2 + rollRange(0, 1)));
-
-    spendBar(profile, "energy", TRAIN_COST, now);
-    profile[stat] += gain;
-    profile.happy = clamp(profile.happy - 1, 0, profile.happy_max);
-
-    return {
-      kind: "train",
-      success: true,
-      message: {
-        key: "log.train",
-        params: { gain, morale: (1 + morale).toFixed(2) },
-        refs: { stat: `stat.${stat}` },
-      },
-      effects: { stat: { name: stat, gain } },
-    };
+    const result = planTraining(player.profile, stat, count, player.now, () => rollRange(0, 1));
+    if ("refused" in result) return result;
+    return { kind: "train", success: true, ...result };
   });
 }
 

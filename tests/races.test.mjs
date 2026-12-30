@@ -194,7 +194,7 @@ describe("parallel requests", { concurrency: false }, () => {
       const player = await newPlayer();
       const start = await saved(player);
       const results = await Promise.all([
-        act(player, "trainStat", "strength"),
+        act(player, "trainStat", "strength", 2),
         act(player, "commitCrime", "fake-busy"),
         act(player, "takeBathroomBreak"),
         act(player, "buyItem", COFFEE),
@@ -370,6 +370,115 @@ describe("Morale", () => {
   });
 });
 
+describe("bulk training", { concurrency: false }, () => {
+  const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString();
+
+  /** Every accepted request ran in full, and the memos say what was saved. */
+  async function assertTrained(player, start, end, results, stat) {
+    assertNothingLost(start, end, results);
+    const trained = results.filter((result) => result.ok);
+    const sum = (name) => trained.reduce((all, { message }) => all + message.params[name], 0);
+    assert.equal(end.profile[stat] - start.profile[stat], sum("gain"));
+    assert.equal(start.profile.energy - end.profile.energy, sum("count") * 5);
+    assert.equal(start.profile.happy - end.profile.happy, sum("happy"));
+    const rows = check(
+      await admin.from("action_logs").select("message").eq("user_id", player.id),
+    ).map((row) => JSON.parse(row.message));
+    const inOrder = (list) => list.map((item) => JSON.stringify(item.params)).sort();
+    assert.deepEqual(inOrder(rows), inOrder(trained.map(({ message }) => message)));
+  }
+
+  test("20 parallel Max requests spend the Coffee once", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer();
+      const start = await saved(player);
+      const results = await times(20, () => act(player, "trainStat", "strength", 20));
+      const end = await saved(player);
+      assert.equal(end.profile.energy, 0);
+      assert.equal(end.profile.happy, start.profile.happy - 20);
+      assert.equal(end.logs - start.logs, 1);
+      await assertTrained(player, start, end, results, "strength");
+      const refused = results.filter((result) => !result.ok);
+      assert.equal(refused.length, 19);
+      for (const { message } of refused) {
+        assert.equal(message.key, "err.energy");
+        assert.deepEqual(message.params, { count: 20, need: 100, have: 0 });
+      }
+    }
+  });
+
+  test("different counts sent together run in full or not at all", async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const player = await newPlayer({ happy: 30 });
+      const start = await saved(player);
+      const counts = [20, 13, 9, 7, 4, 1];
+      const results = await times(6, (index) => act(player, "trainStat", "speed", counts[index]));
+      const end = await saved(player);
+      for (const [index, result] of results.entries()) {
+        if (result.ok) assert.equal(result.message.params.count, counts[index]);
+      }
+      assert.ok(end.profile.energy >= 0);
+      await assertTrained(player, start, end, results, "speed");
+    }
+  });
+
+  test("Coffee spent in another tab refuses the whole request", async () => {
+    const player = await newPlayer({ floor_unlocked: 2, life: 100 });
+    await act(player, "trainStat", "defense", 1);
+    const start = await saved(player);
+    const result = await act(player, "trainStat", "defense", 20);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.message.params, { count: 20, need: 100, have: 95 });
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("Coffee that has refilled since the last save counts, and no more than that", async () => {
+    const set = { energy: 2, energy_updated_at: minutesAgo(17) };
+    const player = await newPlayer(set);
+    const start = await saved(player);
+    // 2 saved + 8 refilled = 10.
+    const refused = await act(player, "trainStat", "dexterity", 3);
+    assert.deepEqual(refused.message.params, { count: 3, need: 15, have: 10 });
+    assert.deepEqual(await saved(player), start);
+    assert.equal((await act(player, "trainStat", "dexterity", 2)).ok, true);
+    assert.equal((await saved(player)).profile.energy, 0);
+  });
+
+  test("hostile counts are refused and nothing is saved", async () => {
+    const player = await newPlayer();
+    const start = await saved(player);
+    // "$..." is how the client encodes values JSON cannot carry.
+    const invalid = [
+      [0], [-1], [-20], [1.5], [1e308], [2 ** 53], ["$NaN"], ["$Infinity"], ["$-Infinity"], ["$-0"],
+      ["$n5"], ["$undefined"], ["5"], [""], [null], [true], [[5]], [{ count: 5 }], [],
+    ];
+    for (const args of invalid) {
+      const result = await act(player, "trainStat", "strength", ...args);
+      assert.equal(result.ok, false, JSON.stringify(args));
+      assert.equal(result.message.key, "err.trainCount", JSON.stringify(args));
+    }
+    for (const count of [21, 1000, 1e9, Number.MAX_SAFE_INTEGER]) {
+      const result = await act(player, "trainStat", "strength", count);
+      assert.equal(result.message.key, "err.energy", String(count));
+    }
+    for (const stat of ["cash", "energy", "__proto__", "", null, ["strength"]]) {
+      const result = await act(player, "trainStat", stat, 1);
+      assert.equal(result.message.key, "err.unknownTraining", String(stat));
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("nobody trains from the ward or detention", async () => {
+    for (const field of ["hospital_until", "jail_until"]) {
+      const player = await newPlayer({ [field]: new Date(Date.now() + 300_000).toISOString() });
+      const start = await saved(player);
+      const results = await times(3, () => act(player, "trainStat", "strength", 5));
+      assert.ok(results.every((result) => !result.ok));
+      assert.deepEqual(await saved(player), start);
+    }
+  });
+});
+
 describe("Slack Off", () => {
   test("a locked action is refused and nothing is saved", async () => {
     for (const crime of CRIMES.filter(({ minLevel }) => minLevel > 1)) {
@@ -521,7 +630,7 @@ describe("levelling up", { concurrency: false }, () => {
       const start = await saved(player);
       const results = await Promise.all([
         ...["poop-break", "poop-break", "fake-busy"].map((id) => act(player, "commitCrime", id)),
-        act(player, "trainStat", "strength"),
+        act(player, "trainStat", "strength", 1),
         act(player, "takeBathroomBreak"),
       ]);
       const end = await saved(player);
@@ -548,7 +657,8 @@ describe("levelling up", { concurrency: false }, () => {
       assertFull(end.profile, 3);
       assert.equal(Date.parse(end.profile[field]), Date.parse(until));
       assert.equal(result.effects.freed, undefined);
-      assert.equal((await act(player, "trainStat", "speed")).ok, false);
+      const { message } = await act(player, "trainStat", "speed", 1);
+      assert.equal(message.key, field === "jail_until" ? "err.jail" : "err.hospital");
     }
   });
 });
