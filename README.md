@@ -75,7 +75,7 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 | Coffee / Sanity | +1 every 2 minutes | |
 | Audacity | +1 every 5 minutes | |
 | Mental Health | +1 every 6 minutes | Paused in the Burnout Ward. Slower than High Level crimes drain it, so burnout still matters. |
-| Morale | Snacks and breaks only | |
+| Happy | Snacks and bathroom games only | |
 
 The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
 

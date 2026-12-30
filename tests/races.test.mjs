@@ -364,9 +364,9 @@ describe("Morale", () => {
         .insert(old.map((message) => ({ user_id: player.id, kind: "shop", message }))),
     );
     const page = await (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
-    assert.match(page, />Bought Desk Gadgets for \$80\. Morale \+35\.</);
-    assert.match(page, />Bought Desk Gadgets for \$75\. Morale \+35\.</);
-    assert.match(page, />Long bathroom break\. Scrolled in peace\. Morale \+20\.</);
+    assert.match(page, />Bought Desk Gadgets for \$80\. Happy \+35\.</);
+    assert.match(page, />Bought Desk Gadgets for \$75\. Happy \+35\.</);
+    assert.match(page, />Played games in the bathroom\. Nobody knocked\. Happy \+20\.</);
   });
 });
 
