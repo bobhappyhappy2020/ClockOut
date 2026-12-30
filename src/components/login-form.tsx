@@ -79,7 +79,7 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
           <label className="block">
             Username
             <input
-              className="win-inset mt-1 w-full px-2 py-1"
+              className="px-inset mt-1 w-full px-2 py-1"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
@@ -89,7 +89,7 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
         <label className="block">
           Email
           <input
-            className="win-inset mt-1 w-full px-2 py-1"
+            className="px-inset mt-1 w-full px-2 py-1"
             type="email"
             required
             value={email}
@@ -100,7 +100,7 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
         <label className="block">
           Password
           <input
-            className="win-inset mt-1 w-full px-2 py-1"
+            className="px-inset mt-1 w-full px-2 py-1"
             type="password"
             required
             minLength={6}
@@ -109,16 +109,16 @@ export function LoginForm({ siteUrl }: { siteUrl: string }) {
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
           />
         </label>
-        <button className="win-btn win-btn-default w-full" disabled={pending} type="submit">
+        <button className="px-btn px-btn-mint px-btn-default w-full" disabled={pending} type="submit">
           {mode === "signup" ? "Create account" : "Clock in"}
         </button>
       </form>
 
-      <button className="win-btn w-full" disabled={pending} type="button" onClick={onGoogle}>
+      <button className="px-btn px-btn-blue w-full" disabled={pending} type="button" onClick={onGoogle}>
         Continue with Google
       </button>
 
-      {message ? <p className="win-inset p-2">{message}</p> : null}
+      {message ? <p className="px-inset p-2">{message}</p> : null}
     </div>
   );
 }
