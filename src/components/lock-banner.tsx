@@ -35,7 +35,7 @@ export function LockBanner({ game }: { game: LiveSnapshot }) {
           ) : null}
         </section>
       ) : null}
-      <ActionFeedback scope="escape" popupsFor={kind ? undefined : "escape/go"} />
+      <ActionFeedback scope="escape" popupsFor="escape/go" />
     </>
   );
 }

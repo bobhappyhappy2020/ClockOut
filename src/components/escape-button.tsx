@@ -46,6 +46,7 @@ export function EscapeButton({
           : t("lock.buyAndUse", { item: name, price: item.price })
       }
       reason={reason}
+      popups={false}
       action={() => escapeLockout(lockout, until)}
     />
   );

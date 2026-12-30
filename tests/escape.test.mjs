@@ -1,19 +1,46 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+
+const source = (path) => {
+  // Server Actions only load inside Next.js. Nothing here clicks a button.
+  if (path === "app/actions") return "data:text/javascript,export const escapeLockout = null;";
+  const file = new URL(`../src/${path}`, import.meta.url);
+  return existsSync(new URL(`${file}.ts`)) ? `${file}.ts` : `${file}.tsx`;
+};
 
 registerHooks({
   resolve: (specifier, context, next) =>
     next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
+      specifier.startsWith("@/") ? source(specifier.slice(2)) : specifier,
       context,
     ),
+  // Node strips types but cannot read JSX.
+  load: (url, context, next) =>
+    url.endsWith(".tsx")
+      ? {
+          format: "module",
+          shortCircuit: true,
+          source: ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), {
+            compilerOptions: { jsx: "react-jsx", module: "esnext", target: "esnext" },
+          }).outputText,
+        }
+      : next(url, context),
 });
 
 const { escapeItem, isLockout, planEscape } = await import("../src/lib/items.ts");
-const { renderMessage } = await import("../src/i18n/message.ts");
+const { renderMessage, translate } = await import("../src/i18n/message.ts");
+const { profileEffects } = await import("../src/lib/effects.ts");
+const { ActionButton, ActionContext, ActionFeedback, popupsFor } = await import(
+  "../src/components/action-button.tsx"
+);
+const { EscapeButton } = await import("../src/components/escape-button.tsx");
+const { LanguageProvider } = await import("../src/components/language-provider.tsx");
 
 const NOW = Date.parse("2026-12-30T08:00:00.000Z");
 const at = (ms) => new Date(NOW + ms).toISOString();
@@ -103,6 +130,27 @@ for (const [lockout, item, freed, en, zh] of [
       assert.match(renderMessage("zh", result.message), /没有花钱/);
     });
 
+    for (const owned of [0, 1]) {
+      test(`${owned ? "using" : "buying"} one shows a single pop-up that cannot be read as a price`, () => {
+        const before = locked();
+        const profile = locked();
+        const { message } = run(profile, owned);
+        const result = { ok: true, message, effects: profileEffects(before, profile) };
+        for (const [lang, released] of [
+          ["en", "RELEASED!"],
+          ["zh", "成功脱身！"],
+        ]) {
+          const t = (key, params) => translate(lang, key, params);
+          assert.deepEqual(popupsFor(result, t), [{ text: released, tone: "mint" }]);
+          const label = t(owned ? "lock.useOwned" : "lock.buyAndUse", {
+            item: t(`item.${item.slug}.name`),
+            price: item.price,
+          });
+          assert.doesNotMatch(label + renderMessage(lang, message), /free|免费|自由/i);
+        }
+      });
+    }
+
     test("the exact price is enough, one dollar less is not", () => {
       const exact = locked({ cash: item.price });
       run(exact);
@@ -145,6 +193,27 @@ for (const [lockout, item, freed, en, zh] of [
     });
   });
 }
+
+test("the button never repeats the pop-up of the result line below it", () => {
+  const id = "escape/go";
+  const result = { ok: true, message: { key: "log.escape.jail" }, effects: { freed: true } };
+  const state = { activeId: id, phase: "cooldown", feedback: { id, nonce: 1, result } };
+  const game = { profile: player({ jail_until: UNTIL }), inventory: [], serviceRoleReady: true };
+  const popups = (...children) =>
+    renderToStaticMarkup(
+      createElement(
+        LanguageProvider,
+        null,
+        createElement(ActionContext.Provider, { value: { state, run() {} } }, ...children),
+      ),
+    ).split('class="popup"').length - 1;
+
+  const line = createElement(ActionFeedback, { scope: "escape", popupsFor: id });
+  // Both are on screen for a moment, until the page without the lockout arrives.
+  assert.equal(popups(createElement(EscapeButton, { id, item: PILL, lockout: "jail", game }), line), 1);
+  assert.equal(popups(line), 1);
+  assert.equal(popups(createElement(ActionButton, { id, tone: "mint", label: "Use" })), 1);
+});
 
 test("leaving one lockout does not end the other", () => {
   const profile = player({ hospital_until: UNTIL, jail_until: UNTIL });

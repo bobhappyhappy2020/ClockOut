@@ -28,12 +28,14 @@ function signed(n: number): string {
   return n > 0 ? `+${n}` : String(n);
 }
 
-function popupsFor(
+export function popupsFor(
   result: ActionResult,
   t: (key: MessageKey, params?: Params) => string,
 ): Popup[] {
   if (!result.ok) return [{ text: t("pop.error"), tone: "pink" }];
   const { effects = {} } = result;
+  // Getting out is the whole point of the click. The result line has the price.
+  if (effects.freed) return [{ text: t("pop.released"), tone: "mint" }];
   const popups: Popup[] = [];
   const add = (tone: Tone, key: MessageKey, params?: Params) =>
     popups.push({ tone, text: t(key, params) });
@@ -41,7 +43,6 @@ function popupsFor(
   if (effects.hospitalized) add("pink", "pop.burnout");
   else if (effects.jailed) add("pink", "pop.pip");
   else if (result.success === false) add("pink", "pop.failed");
-  if (effects.freed) add("mint", "pop.free");
   if (effects.equipped) add("mint", "pop.equipped");
   if (effects.cash && effects.cash > 0) add("yellow", "pop.cash", { n: effects.cash });
   if (effects.cash && effects.cash < 0) add("yellow", "pop.spend", { n: -effects.cash });
@@ -85,6 +86,7 @@ export function ActionButton({
   label,
   description,
   reason,
+  popups = true,
   action,
 }: {
   id: ActionId;
@@ -94,6 +96,8 @@ export function ActionButton({
   description?: string;
   /** Why the button cannot be used right now. */
   reason?: string | null;
+  /** False when the button goes away on success. `ActionFeedback` shows them instead. */
+  popups?: boolean;
   action: () => Promise<ActionResult>;
 }) {
   const { state, run } = useContext(ActionContext);
@@ -132,7 +136,7 @@ export function ActionButton({
           </span>
         ) : null}
       </button>
-      {feedback ? <Popups key={feedback.nonce} result={feedback.result} /> : null}
+      {feedback && popups ? <Popups key={feedback.nonce} result={feedback.result} /> : null}
     </div>
   );
 }
@@ -143,7 +147,7 @@ export function ActionFeedback({
   popupsFor,
 }: {
   scope: string;
-  /** An action whose button is gone, so its popups have to appear here instead. */
+  /** The action whose button has `popups` off. */
   popupsFor?: ActionId;
 }) {
   const { state } = useContext(ActionContext);
