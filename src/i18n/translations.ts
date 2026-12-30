@@ -255,6 +255,7 @@ const en = {
   "combat.lose": "Defeat. Mental Health hits zero. Burnout Ward is calling.",
 
   "err.generic": "That did not go through. Try again.",
+  "err.busy": "Another action was still being saved, so this one did nothing. Try again.",
   "err.network": "Could not reach the server. Check your connection and try again.",
   "err.crime": "The job fell through on the server. Try again.",
   "err.train": "The training session failed on the server. Try again.",
@@ -595,6 +596,7 @@ const zh: Record<MessageKey, string> = {
   "combat.lose": "失败。心态归零，过劳病房在召唤你。",
 
   "err.generic": "操作没有成功，请重试。",
+  "err.busy": "另一个操作还在保存，这次操作没有生效，请重试。",
   "err.network": "连不上服务器。请检查网络后重试。",
   "err.crime": "服务器没能完成这次行动，请重试。",
   "err.train": "服务器没能完成这次进修，请重试。",

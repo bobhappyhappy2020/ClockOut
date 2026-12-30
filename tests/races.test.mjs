@@ -1,0 +1,245 @@
+/**
+ * Fires parallel requests at the real, built Server Actions and checks what was
+ * saved. Needs a local Supabase stack and `next start`; see README.md.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { before, describe, test } from "node:test";
+import { createClient } from "@supabase/supabase-js";
+
+const APP = process.env.APP_URL ?? "http://localhost:3000";
+const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+
+for (const url of [APP, API]) {
+  if (!["localhost", "127.0.0.1"].includes(URL.parse(url)?.hostname)) {
+    throw new Error(`These tests write data and only run locally, not against "${url}".`);
+  }
+}
+
+const COFFEE = 1;
+const FAKE_MC = 5;
+const STAPLER = 7;
+
+const auth = { persistSession: false, autoRefreshToken: false };
+const admin = createClient(API, SERVICE_KEY, { auth });
+
+const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8"));
+const actionIds = Object.fromEntries(
+  Object.entries(manifest.node).map(([id, entry]) => [entry.exportedName, id]),
+);
+
+let count = 0;
+
+function check({ data, error }) {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+async function newPlayer(changes = {}) {
+  count += 1;
+  const credentials = { email: `race-${Date.now()}-${count}@example.com`, password: "password1" };
+  check(await admin.auth.admin.createUser({ ...credentials, email_confirm: true }));
+  const client = createClient(API, ANON_KEY, { auth });
+  const { session, user } = check(await client.auth.signInWithPassword(credentials));
+  const value = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+  const name = `sb-${new URL(API).hostname.split(".")[0]}-auth-token`;
+  const chunks = value.match(/.{1,3180}/g);
+  const cookie =
+    chunks.length === 1
+      ? `${name}=${value}`
+      : chunks.map((chunk, index) => `${name}.${index}=${chunk}`).join("; ");
+  if (Object.keys(changes).length) {
+    check(await admin.from("profiles").update(changes).eq("id", user.id));
+  }
+  return { id: user.id, client, cookie };
+}
+
+async function saved(player) {
+  const profile = check(await admin.from("profiles").select("*").eq("id", player.id).single());
+  const rows = check(await admin.from("player_inventory").select("*").eq("user_id", player.id));
+  const logs = check(await admin.from("action_logs").select("*").eq("user_id", player.id));
+  return {
+    profile,
+    items: Object.fromEntries(rows.map((row) => [row.item_id, row.quantity])),
+    logs: logs.length,
+  };
+}
+
+async function act(player, name, ...args) {
+  const response = await fetch(`${APP}/`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "Next-Action": actionIds[name],
+      "Content-Type": "text/plain;charset=UTF-8",
+      Accept: "text/x-component",
+      Cookie: player.cookie,
+    },
+    body: JSON.stringify(args),
+  });
+  const line = (await response.text()).match(/^1:(\{.*\})$/m);
+  assert.ok(line, `${name} did not return a result (HTTP ${response.status})`);
+  return JSON.parse(line[1]);
+}
+
+const times = (n, run) => Promise.all(Array.from({ length: n }, (_, index) => run(index)));
+const total = (results, field) =>
+  results.reduce((sum, result) => sum + (result.effects?.[field] ?? 0), 0);
+
+/** Everything the player was told must be exactly what was saved. */
+function assertNothingLost(start, end, results) {
+  for (const field of ["cash", "xp", "energy", "nerve", "happy", "life"]) {
+    assert.equal(end.profile[field], start.profile[field] + total(results, field), field);
+  }
+  assert.equal(end.logs - start.logs, results.filter((result) => result.ok).length, "memos");
+}
+
+describe("parallel requests", { concurrency: false }, () => {
+  before(async () => {
+    await act(await newPlayer(), "takeBathroomBreak");
+  });
+
+  test("one payment buys one Fake MC", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ cash: 120 });
+      const start = await saved(player);
+      const results = await times(20, () => act(player, "buyItem", FAKE_MC));
+      const end = await saved(player);
+      assert.equal(end.profile.cash, 0);
+      assert.equal(end.items[FAKE_MC], 1);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("gear cannot be bought twice", async () => {
+    const player = await newPlayer({ cash: 1000 });
+    await times(10, () => act(player, "buyItem", STAPLER));
+    const end = await saved(player);
+    assert.equal(end.items[STAPLER], 1);
+    assert.equal(end.profile.cash, 950);
+  });
+
+  test("one coffee is used once", async () => {
+    const player = await newPlayer({ energy: 0 });
+    await act(player, "buyItem", COFFEE);
+    await times(10, () => act(player, "consumeItem", COFFEE));
+    const end = await saved(player);
+    assert.equal(end.items[COFFEE], 0);
+    assert.equal(end.profile.energy, 25);
+  });
+
+  test("detention is never erased", async () => {
+    let jailed = 0;
+    for (let round = 0; round < 60 && jailed < 8; round += 1) {
+      const player = await newPlayer();
+      const [risky] = await times(4, (index) =>
+        act(player, "commitCrime", index ? "fake-busy" : "reply-all-roast"),
+      );
+      if (!risky.effects?.jailed) continue;
+      jailed += 1;
+      assert.ok((await saved(player)).profile.jail_until, "detention disappeared");
+    }
+    assert.ok(jailed > 0, "nobody was detained, so nothing was tested");
+  });
+
+  test("a free equip does not undo a crime", async () => {
+    for (let round = 0; round < 15; round += 1) {
+      const player = await newPlayer({ nerve: 8 });
+      await act(player, "buyItem", STAPLER);
+      const start = await saved(player);
+      const results = await Promise.all([
+        act(player, "commitCrime", "reply-all-roast"),
+        act(player, "equipItem", STAPLER),
+      ]);
+      const end = await saved(player);
+      assert.equal(end.profile.nerve, 0);
+      assert.equal(end.profile.equipped_weapon_id, STAPLER);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("different actions sent together all count", async () => {
+    for (let round = 0; round < 15; round += 1) {
+      const player = await newPlayer();
+      const start = await saved(player);
+      const results = await Promise.all([
+        act(player, "trainStat", "strength"),
+        act(player, "commitCrime", "fake-busy"),
+        act(player, "takeBathroomBreak"),
+        act(player, "buyItem", COFFEE),
+        act(player, "fightBoss", 1),
+      ]);
+      assertNothingLost(start, await saved(player), results);
+    }
+  });
+});
+
+describe("saving", () => {
+  const commit = (client, player, changes = {}) =>
+    client.rpc("commit_action", {
+      p_user: player.id,
+      p_version: 0,
+      p_profile: { cash: 999999 },
+      p_item: COFFEE,
+      p_delta: 1,
+      p_kind: "test",
+      p_message: "test",
+      ...changes,
+    });
+
+  test("players cannot call commit_action", async () => {
+    const player = await newPlayer();
+    const start = await saved(player);
+    for (const client of [player.client, createClient(API, ANON_KEY, { auth })]) {
+      const { error } = await commit(client, player);
+      assert.equal(error?.code, "42501");
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("a failure in any step saves nothing", async () => {
+    const player = await newPlayer();
+    const start = await saved(player);
+    for (const broken of [
+      { p_message: null },
+      { p_item: 424242 },
+      { p_delta: -1 },
+      { p_profile: { cash: -1 } },
+    ]) {
+      const { error } = await commit(admin, player, broken);
+      assert.ok(error, `${JSON.stringify(broken)} should fail`);
+      assert.deepEqual(await saved(player), start);
+    }
+  });
+
+  test("an out of date version saves nothing", async () => {
+    const player = await newPlayer({ cash: 300 });
+    const start = await saved(player);
+    assert.equal(check(await commit(admin, player)), false);
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("loading the page never writes, and still shows regen", async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    const player = await newPlayer({
+      energy: 10,
+      energy_updated_at: hourAgo,
+      life: 0,
+      hospital_until: hourAgo,
+      jail_until: hourAgo,
+    });
+    const start = await saved(player);
+    const pages = await times(5, async () => {
+      const response = await fetch(`${APP}/`, { headers: { Cookie: player.cookie } });
+      assert.equal(response.status, 200);
+      return response.text();
+    });
+    for (const page of pages) {
+      assert.match(page, /aria-valuetext="40\/100"/);
+      assert.match(page, /aria-valuetext="100\/100"/);
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+});

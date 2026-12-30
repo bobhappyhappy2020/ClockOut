@@ -1,4 +1,4 @@
-import type { Message } from "@/i18n/message";
+import { encodeMessage, type Message } from "@/i18n/message";
 import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { applyRegen, clamp, levelFromXp } from "@/lib/regen";
@@ -15,7 +15,7 @@ import type {
 export { equippedBonuses };
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -57,33 +57,7 @@ async function ensureProfile(userId: string, email: string | undefined, username
   }
 }
 
-export async function persistRegen(profile: Profile): Promise<Profile> {
-  const now = Date.now();
-  const regen = applyRegen(profile, now);
-  if (!regen.changed) return regen.profile;
-  if (!isServiceRoleConfigured()) return regen.profile;
-
-  const admin = createServiceClient();
-  const { error } = await admin
-    .from("profiles")
-    .update({
-      energy: regen.profile.energy,
-      nerve: regen.profile.nerve,
-      happy: regen.profile.happy,
-      life: regen.profile.life,
-      energy_updated_at: regen.profile.energy_updated_at,
-      nerve_updated_at: regen.profile.nerve_updated_at,
-      life_updated_at: regen.profile.life_updated_at,
-      jail_until: regen.profile.jail_until,
-      hospital_until: regen.profile.hospital_until,
-      updated_at: new Date(now).toISOString(),
-    })
-    .eq("id", profile.id);
-
-  if (error) throw dbError(error);
-  return regen.profile;
-}
-
+/** Read only. Regen is worked out for display here; only actions save it. */
 export async function loadGameSnapshot(): Promise<
   | { ok: true; snapshot: GameSnapshot }
   | { ok: false; reason: "unconfigured" | "unauthenticated" | "error"; message: string }
@@ -141,9 +115,8 @@ export async function loadGameSnapshot(): Promise<
     }
   }
 
-  const typedProfile = await persistRegen(profile as Profile);
   const now = Date.now();
-  const regen = applyRegen(typedProfile, now);
+  const regen = applyRegen(profile as Profile, now);
 
   const [{ data: items }, { data: inventory }, { data: bosses }, { data: logs }] =
     await Promise.all([
@@ -177,7 +150,17 @@ export async function loadGameSnapshot(): Promise<
   };
 }
 
-export async function loadMutablePlayer(userId: string) {
+export type Player = {
+  profile: Profile;
+  items: Item[];
+  inventory: InventoryRow[];
+  jailActive: boolean;
+  hospitalActive: boolean;
+  /** The moment the profile was brought up to date. Use it for every timer. */
+  now: number;
+};
+
+export async function loadMutablePlayer(userId: string): Promise<Player> {
   if (!isServiceRoleConfigured()) {
     throw new Error(
       "SUPABASE_SERVICE_ROLE_KEY is missing. Game mutations need the server-only key.",
@@ -194,25 +177,43 @@ export async function loadMutablePlayer(userId: string) {
   if (error) throw dbError(error);
   if (!profile) throw new Error("Profile not found.");
 
-  const regenerated = await persistRegen(profile as Profile);
-  const regen = applyRegen(regenerated);
+  const now = Date.now();
+  const regen = applyRegen(profile as Profile, now);
 
-  const [{ data: items }, { data: inventory }] = await Promise.all([
+  // Read after the profile, never alongside it. If the inventory changes in
+  // between, the profile version has moved on too and commitAction refuses.
+  const [items, inventory] = await Promise.all([
     admin.from("items").select("*").order("id"),
     admin.from("player_inventory").select("*").eq("user_id", userId),
   ]);
 
+  if (items.error) throw dbError(items.error);
+  if (inventory.error) throw dbError(inventory.error);
+
   return {
-    admin,
     profile: regen.profile,
-    items: (items ?? []) as Item[],
-    inventory: (inventory ?? []) as InventoryRow[],
+    items: items.data as Item[],
+    inventory: inventory.data as InventoryRow[],
     jailActive: regen.jailActive,
     hospitalActive: regen.hospitalActive,
+    now,
   };
 }
 
-export function blockedByStatus(jailActive: boolean, hospitalActive: boolean): Message | null {
+export async function loadBoss(floor: number): Promise<Boss | null> {
+  const { data, error } = await createServiceClient()
+    .from("bosses")
+    .select("*")
+    .eq("floor", floor)
+    .maybeSingle();
+  if (error) throw dbError(error);
+  return data as Boss | null;
+}
+
+export function blockedByStatus({
+  jailActive,
+  hospitalActive,
+}: Pick<Player, "jailActive" | "hospitalActive">): Message | null {
   if (hospitalActive) return { key: "err.hospital" };
   if (jailActive) return { key: "err.jail" };
   return null;
@@ -238,73 +239,29 @@ export function applyLevelUps(profile: Profile): { profile: Profile; leveled: nu
   return { profile: updated, leveled: gained };
 }
 
-export async function writeLog(
-  userId: string,
+/**
+ * Saves the profile, the item change and the memo together, or none of them.
+ * Returns false when the player changed after `profile` was loaded.
+ */
+export async function commitAction(
+  profile: Profile,
   kind: string,
-  message: string,
-): Promise<void> {
-  const admin = createServiceClient();
-  await admin.from("action_logs").insert({ user_id: userId, kind, message });
-}
-
-export async function saveProfile(profile: Profile): Promise<void> {
-  const admin = createServiceClient();
-  const { error } = await admin
-    .from("profiles")
-    .update({
-      cash: profile.cash,
-      xp: profile.xp,
-      level: profile.level,
-      energy: profile.energy,
-      energy_max: profile.energy_max,
-      nerve: profile.nerve,
-      nerve_max: profile.nerve_max,
-      happy: profile.happy,
-      happy_max: profile.happy_max,
-      life: profile.life,
-      life_max: profile.life_max,
-      strength: profile.strength,
-      defense: profile.defense,
-      speed: profile.speed,
-      dexterity: profile.dexterity,
-      job_title: profile.job_title,
-      floor_unlocked: profile.floor_unlocked,
-      equipped_weapon_id: profile.equipped_weapon_id,
-      equipped_armor_id: profile.equipped_armor_id,
-      energy_updated_at: profile.energy_updated_at,
-      nerve_updated_at: profile.nerve_updated_at,
-      life_updated_at: profile.life_updated_at,
-      jail_until: profile.jail_until,
-      hospital_until: profile.hospital_until,
-      bathroom_ready_at: profile.bathroom_ready_at,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", profile.id);
+  message: Message,
+  item?: { id: number; delta: number },
+): Promise<boolean> {
+  const { data, error } = await createServiceClient().rpc("commit_action", {
+    p_user: profile.id,
+    p_version: profile.version,
+    p_profile: profile,
+    p_item: item?.id ?? null,
+    p_delta: item?.delta ?? 0,
+    p_kind: kind,
+    p_message: encodeMessage(message),
+  });
   if (error) throw dbError(error);
+  return data === true;
 }
 
 export function inventoryQty(inventory: InventoryRow[], itemId: number): number {
   return inventory.find((row) => row.item_id === itemId)?.quantity ?? 0;
-}
-
-export async function addInventory(
-  userId: string,
-  itemId: number,
-  delta: number,
-): Promise<void> {
-  const admin = createServiceClient();
-  const { data } = await admin
-    .from("player_inventory")
-    .select("quantity")
-    .eq("user_id", userId)
-    .eq("item_id", itemId)
-    .maybeSingle();
-
-  const next = Math.max(0, (data?.quantity ?? 0) + delta);
-  const { error } = await admin.from("player_inventory").upsert({
-    user_id: userId,
-    item_id: itemId,
-    quantity: next,
-  });
-  if (error) throw dbError(error);
 }
