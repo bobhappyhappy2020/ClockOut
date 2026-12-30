@@ -26,6 +26,8 @@ const PASSIVE: ReadonlySet<FightWord | undefined> = new Set<FightWord>([
   "bounced",
   "stunned",
   "fooled",
+  "reflected",
+  "revived",
 ]);
 
 export type ReplayHit = Pick<FightTurn, "target" | "damage" | "word" | "heal"> & {
@@ -37,8 +39,8 @@ export type ReplayHit = Pick<FightTurn, "target" | "damage" | "word" | "heal"> &
 export type ReplayFrame = {
   done: boolean;
   acting: FighterSide | null;
-  /** The boss is using its signature attack in this step. */
-  signature: boolean;
+  /** The floor of the boss whose signature attack this step is, or null. */
+  signature: number | null;
   beaten: FighterSide | null;
   hits: ReplayHit[];
   playerHp: number;
@@ -81,7 +83,7 @@ export function replayFrame(fight: FightReport, step: number): ReplayFrame {
   return {
     done,
     acting: done || !turn || PASSIVE.has(turn.word) ? null : turn.actor,
-    signature: !done && Boolean(turn?.signature),
+    signature: (!done && turn?.signature) || null,
     beaten: step >= total ? (fight.won ? "boss" : "player") : null,
     hits: turns.slice(first, done ? first : shown).map(({ target, damage, word, heal }, offset) => ({
       index: first + offset,

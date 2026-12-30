@@ -16,25 +16,39 @@ export const BOUNCE = 0.5;
 export const MAX_BOUNCE = 0.12;
 /** Share of DEF lost while it is weakened. */
 export const WEAKENED = 0.15;
+/** A dazed player's turn is skipped, or does part of its damage. Each has this chance. */
+export const DAZE_CHANCE = 1 / 3;
+export const DAZE_DAMAGE = 0.5;
+export const DETENTION_MS = 10 * 60 * 1000;
 
 export const percent = (share: number) => Math.round(share * 1000) / 10;
 
 /** What a piece does besides its stats, one sentence each. */
-export function describeEffects({ block, ...effects }: GearEffects): Message[] {
+export function describeEffects({
+  block,
+  true_damage,
+  no_crit,
+  payout,
+  ...effects
+}: GearEffects): Message[] {
   const notes: Message[] = [];
   for (const name of Object.keys(effects) as Array<keyof typeof effects>) {
-    // Until there are floors above the low ones, the plain chance says nothing.
-    if (name === "crit" && effects.crit_low) continue;
     notes.push({
-      key: `gear.effect.${name}`,
+      key: name === "crit" && effects.crit_low ? "gear.effect.crit_high" : `gear.effect.${name}`,
       params: {
         n: percent(effects[name] ?? 0),
         crit: CRIT,
         floors: LOW_FLOORS,
         turns: BLEED_TURNS,
+        min: DETENTION_MS / 60_000,
       },
     });
   }
+  if (true_damage) {
+    notes.push({ key: "gear.effect.true_damage", params: { floors: true_damage.join(" / ") } });
+  }
+  if (no_crit) notes.push({ key: "gear.effect.no_crit" });
+  if (payout) notes.push({ key: "gear.effect.payout", params: { n: payout } });
   for (const type of block ?? []) {
     notes.push({ key: "gear.effect.block", params: { type }, refs: { type: `boss.type.${type}` } });
   }
@@ -43,7 +57,7 @@ export function describeEffects({ block, ...effects }: GearEffects): Message[] {
 
 /** What a boss's signature attack does, in one paragraph. */
 export function describeSignature(signature: Signature): Message {
-  const { damage, hits, lose_turn, bounce, weaken, happy } = signature;
+  const { damage, hits, lose_turn, bounce, weaken, happy, steal, daze, bleed, minions } = signature;
   const n = percent(damage);
   const more: Message[] = [];
   if (lose_turn === 1) more.push({ key: "boss.rule.loseTurn" });
@@ -51,6 +65,13 @@ export function describeSignature(signature: Signature): Message {
   if (bounce) more.push({ key: "boss.rule.bounce", params: { n: percent(BOUNCE) } });
   if (weaken) more.push({ key: "boss.rule.weaken", params: { n: percent(WEAKENED), turns: weaken } });
   if (happy) more.push({ key: "boss.rule.happy", params: { n: happy } });
+  if (steal) {
+    const { share, max, fight } = steal;
+    more.push({ key: "boss.rule.steal", params: { n: percent(share), max, fight } });
+  }
+  if (daze) more.push({ key: "boss.rule.daze", params: { n: percent(DAZE_DAMAGE) } });
+  if (minions) more.push({ key: "boss.rule.minions", params: { floors: minions } });
+  if (bleed) return { key: "boss.rule.bleed", params: { n, turns: bleed }, more };
   return hits
     ? { key: "boss.rule.hits", params: { n, count: hits.count, chance: percent(hits.chance) }, more }
     : { key: "boss.rule.damage", params: { n }, more };

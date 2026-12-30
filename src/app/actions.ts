@@ -4,19 +4,32 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
-import { bossReward, bossWaitMs, hasBeaten, recordWin, startBossWait } from "@/lib/bosses";
+import {
+  bossReward,
+  bossWaitMs,
+  hasBeaten,
+  isPromotion,
+  recordWin,
+  startBossWait,
+} from "@/lib/bosses";
 import { resolveFight } from "@/lib/combat";
 import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
 import { formatMs } from "@/lib/format-ms";
-import { equippedBonuses, equippedEffects, floorToBeat, winLoot } from "@/lib/gear";
+import {
+  afterFight,
+  equippedBonuses,
+  equippedEffects,
+  floorToBeat,
+  winLoot,
+} from "@/lib/gear";
 import {
   type Player,
   blockedByStatus,
   commitAction,
   inventoryQty,
-  loadBoss,
+  loadBosses,
   loadMutablePlayer,
   requireUser,
 } from "@/lib/game";
@@ -221,7 +234,8 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     if (profile.energy < energyCost) return refuse("err.fightEnergy", { n: energyCost });
     if (floor > profile.floor_unlocked) return refuse("err.floorLocked");
 
-    const boss = await loadBoss(floor);
+    const bosses = await loadBosses();
+    const boss = bosses.find((row) => row.floor === floor);
     if (!boss) return refuse("err.bossMissing");
     const wait = bossWaitMs(profile, floor, now);
     if (wait) {
@@ -233,6 +247,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     spendBar(profile, "energy", energyCost, now);
 
     const bonus = equippedBonuses(profile, items);
+    const effects = equippedEffects(profile, items);
     const outcome = resolveFight(
       {
         name: profile.username,
@@ -242,10 +257,12 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         defense: profile.defense + bonus.def,
         speed: profile.speed + bonus.spd,
         dexterity: profile.dexterity + bonus.dex,
-        effects: equippedEffects(profile, items),
+        cash: profile.cash,
+        effects,
       },
       boss,
       rollFloat,
+      bosses,
     );
 
     const fight: FightReport = {
@@ -259,13 +276,18 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     };
     spendBar(profile, "life", profile.life - outcome.playerHp, now);
     profile.happy = clamp(profile.happy - outcome.happyLost, 0, profile.happy_max);
+    profile.cash -= outcome.cashLost;
+    const after = afterFight(profile, effects, outcome.revived, now, rollFloat);
 
     if (!outcome.won) {
       profile.hospital_until = new Date(now + HOSPITAL_MS).toISOString();
+      const more = outcome.cashLost
+        ? [{ key: "log.boss.stolen", params: { cash: outcome.cashLost } } as const, ...after]
+        : after;
       return {
         kind: "boss",
         success: false,
-        message: { key: "log.boss.lose", ...namedBoss(boss) },
+        message: { key: "log.boss.lose", ...namedBoss(boss), more },
         fight,
       };
     }
@@ -274,14 +296,14 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     profile.cash += cash;
     profile.xp += xp;
     const firstClear = !hasBeaten(profile, floor);
-    const next = firstClear ? await loadBoss(floor + 1) : null;
     recordWin(profile, floor);
-    if (firstClear) {
-      profile.job_title = boss.job_title;
-      if (next) profile.floor_unlocked = Math.max(profile.floor_unlocked, next.floor);
+    if (firstClear && isPromotion(profile, boss, bosses)) profile.job_title = boss.job_title;
+    const unlock: Message[] = [];
+    // Not only on the first win: a new floor can appear above one that is already beaten.
+    if (floor === profile.floor_unlocked && bosses.some((row) => row.floor === floor + 1)) {
+      profile.floor_unlocked = floor + 1;
+      unlock.push({ key: "log.boss.unlock", params: { floor: floor + 1 } });
     }
-    const unlock: Message[] =
-      next ? [{ key: "log.boss.unlock", params: { floor: next.floor } }] : [];
     const loot = winLoot(profile, items, inventory, floor, rollFloat);
     const { params, refs } = namedBoss(boss);
     return {
@@ -291,7 +313,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         key: "log.boss.win",
         params: { ...params, cash, xp },
         refs,
-        more: [...unlock, ...loot.notes],
+        more: [...unlock, ...after, ...loot.notes],
       },
       items: loot.items,
       fight,

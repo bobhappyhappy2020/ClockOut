@@ -238,7 +238,7 @@ export function FightModal({
             <FightResult result={result} />
           ) : frame.signature ? (
             <p key={step} className="fight-quote tone-pink text-center font-bold" aria-hidden="true">
-              {t(`boss.${fight.floor}.quote` as MessageKey)}
+              {t(`boss.${frame.signature}.quote` as MessageKey)}
             </p>
           ) : frame.acting ? (
             <p className="heading text-center" data-actor={frame.acting} aria-hidden="true">

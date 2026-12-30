@@ -1,5 +1,7 @@
 import type { Message } from "@/i18n/message";
 import { hasBeaten } from "@/lib/bosses";
+import { DETENTION_MS } from "@/lib/fight-rules";
+import { gameDay } from "@/lib/game-day";
 import { namedItem } from "@/lib/items";
 import type { GearEffects, InventoryRow, Item, ItemChange, Profile, Rarity } from "@/lib/types";
 
@@ -8,6 +10,9 @@ export const DROP_RATES: Record<Rarity, { chance: number; sureBy: number }> = {
   common: { chance: 0.25, sureBy: 8 },
   uncommon: { chance: 0.15, sureBy: 12 },
   rare: { chance: 0.1, sureBy: 20 },
+  epic: { chance: 0.06, sureBy: 30 },
+  legendary: { chance: 0.03, sureBy: 60 },
+  mythic: { chance: 0.01, sureBy: 100 },
 };
 
 function equipped(profile: Profile, items: Item[]): Item[] {
@@ -46,6 +51,28 @@ export function floorToBeat(profile: Profile, item: Item): number | null {
 /** Wins left until this piece is certain to drop, counting the next one. */
 export function winsUntilSure(profile: Profile, item: Item & { rarity: Rarity }): number {
   return Math.max(1, DROP_RATES[item.rarity].sureBy - (profile.drop_misses[item.id] ?? 0));
+}
+
+/** What worn gear does once a fight is over, won or lost. */
+export function afterFight(
+  profile: Profile,
+  effects: GearEffects,
+  revived: boolean,
+  now: number,
+  roll: () => number,
+): Message[] {
+  const notes: Message[] = [];
+  const today = gameDay(now);
+  if (revived && effects.payout && (profile.payout_day ?? "") < today) {
+    profile.payout_day = today;
+    profile.cash += effects.payout;
+    notes.push({ key: "log.gear.payout", params: { cash: effects.payout } });
+  }
+  if (effects.detention && roll() < effects.detention) {
+    profile.jail_until = new Date(now + DETENTION_MS).toISOString();
+    notes.push({ key: "log.gear.detention", params: { min: DETENTION_MS / 60_000 } });
+  }
+  return notes;
 }
 
 /** Swaps old gear for its new version, on any win on the floor that has it. */

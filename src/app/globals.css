@@ -659,6 +659,11 @@
     background: var(--blue-face);
     color: var(--bg-deep);
   }
+  .badge-mythic {
+    background: linear-gradient(90deg, var(--pink-light), var(--yellow), var(--mint));
+    color: var(--bg-deep);
+  }
+
   /* ------------------------------------------------------------------- hud */
 
   .shell {
@@ -1528,7 +1533,7 @@
     white-space: pre-line;
   }
 
-  /* The player and the five bosses, waiting for the same lift. */
+  /* The player and a few bosses, waiting for the same lift. */
   .lineup {
     display: flex;
     align-items: flex-end;

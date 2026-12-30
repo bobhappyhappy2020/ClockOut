@@ -9,6 +9,7 @@ import { SettingsButton } from "@/components/settings-modal";
 import { Vitals } from "@/components/vitals";
 import { jobTitle } from "@/i18n/message";
 import { formatNumber } from "@/i18n/number";
+import { topFloor } from "@/lib/bosses";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 function ClockOutButton() {
@@ -41,7 +42,9 @@ export function Hud({ game }: { game: LiveSnapshot }) {
           <span className="chip">
             {t("hud.level", { level: profile.level })} · {jobTitle(lang, profile.job_title)}
           </span>
-          <span className="chip">{t("hud.floor", { floor: profile.floor_unlocked })}</span>
+          <span className="chip">
+            {t("hud.floor", { floor: profile.floor_unlocked, top: topFloor(game.bosses) })}
+          </span>
         </div>
         <OfficeClock now={game.now} />
         <div className="hud-actions">

@@ -8,6 +8,7 @@ import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import { PlayerBadge } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
+import { topFloor } from "@/lib/bosses";
 import { equippedBonuses } from "@/lib/gear";
 import { formatMs } from "@/lib/format-ms";
 import { BATHROOM_COOLDOWN_MS, BATHROOM_HAPPY } from "@/lib/regen";
@@ -36,7 +37,7 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="label">{t("desk.stats")}</h2>
           <span className="badge badge-yellow">
-            {t("desk.bossFloor", { floor: profile.floor_unlocked })}
+            {t("desk.bossFloor", { floor: profile.floor_unlocked, top: topFloor(game.bosses) })}
           </span>
         </div>
         <ul className="stat-tiles">
