@@ -4,17 +4,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
-import { bossReward, bossWaitMs, isCleared, startBossWait } from "@/lib/bosses";
+import { bossReward, bossWaitMs, hasBeaten, recordWin, startBossWait } from "@/lib/bosses";
 import { resolveFight } from "@/lib/combat";
 import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
 import { formatMs } from "@/lib/format-ms";
+import { equippedBonuses, equippedEffects, floorToBeat, winLoot } from "@/lib/gear";
 import {
   type Player,
   blockedByStatus,
   commitAction,
-  equippedBonuses,
   inventoryQty,
   loadBoss,
   loadMutablePlayer,
@@ -33,8 +33,8 @@ import {
   purchaseRefusal,
   takeDrink,
 } from "@/lib/items";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, spendBar } from "@/lib/regen";
-import { rollPercent, rollRange } from "@/lib/rng";
+import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, clamp, spendBar } from "@/lib/regen";
+import { rollFloat, rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
 import { isTrainStat, planTraining } from "@/lib/training";
 import type {
@@ -42,6 +42,7 @@ import type {
   ActionResult,
   Boss,
   FightReport,
+  ItemChange,
   TrainStat,
 } from "@/lib/types";
 
@@ -55,7 +56,7 @@ type Turn =
       kind: string;
       message: Message;
       success: boolean;
-      item?: { id: number; delta: number };
+      items?: ItemChange[];
       effects?: ActionEffects;
       fight?: FightReport;
     };
@@ -95,9 +96,9 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, success, item, effects, fight } = turn;
+      const { kind, success, items, effects, fight } = turn;
       const message = withLevelUp(turn.message, player.profile);
-      if (await commitAction(player.profile, kind, message, item)) {
+      if (await commitAction(player.profile, kind, message, items)) {
         revalidatePath("/");
         return {
           ok: true,
@@ -204,7 +205,7 @@ export async function trainStat(stat: TrainStat, count: number): Promise<ActionR
 
 export async function fightBoss(floor: number): Promise<ActionResult> {
   return takeTurn("err.boss", async (player) => {
-    const { profile, items, now } = player;
+    const { profile, items, inventory, now } = player;
     if (!Number.isInteger(floor)) return refuse("err.bossMissing");
     const blocked = blockedByStatus(player);
     if (blocked) return { refused: blocked };
@@ -229,10 +230,12 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       {
         name: profile.username,
         hp: profile.life,
+        hpMax: profile.life_max,
         strength: profile.strength + bonus.str,
         defense: profile.defense + bonus.def,
         speed: profile.speed + bonus.spd,
         dexterity: profile.dexterity + bonus.dex,
+        effects: equippedEffects(profile, items),
       },
       boss,
     );
@@ -247,6 +250,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       log: outcome.log,
     };
     spendBar(profile, "life", profile.life - outcome.playerHp, now);
+    profile.happy = clamp(profile.happy - outcome.happyLost, 0, profile.happy_max);
 
     if (!outcome.won) {
       profile.hospital_until = new Date(now + HOSPITAL_MS).toISOString();
@@ -261,13 +265,16 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     const { cash, xp } = bossReward(profile, boss);
     profile.cash += cash;
     profile.xp += xp;
-    const firstClear = !isCleared(profile, boss);
+    const firstClear = !hasBeaten(profile, floor);
+    const next = firstClear ? await loadBoss(floor + 1) : null;
+    recordWin(profile, floor);
     if (firstClear) {
       profile.job_title = boss.job_title;
-      if (floor < 5) profile.floor_unlocked = floor + 1;
+      if (next) profile.floor_unlocked = Math.max(profile.floor_unlocked, next.floor);
     }
     const unlock: Message[] =
-      firstClear && floor < 5 ? [{ key: "log.boss.unlock", params: { floor: floor + 1 } }] : [];
+      next ? [{ key: "log.boss.unlock", params: { floor: next.floor } }] : [];
+    const loot = winLoot(profile, items, inventory, floor, rollFloat);
     const { params, refs } = namedBoss(boss);
     return {
       kind: "boss",
@@ -276,8 +283,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
         key: "log.boss.win",
         params: { ...params, cash, xp },
         refs,
-        more: unlock,
+        more: [...unlock, ...loot.notes],
       },
+      items: loot.items,
       fight,
     };
   });
@@ -286,7 +294,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
 export async function buyItem(itemId: number): Promise<ActionResult> {
   return takeTurn("err.buy", ({ profile, items, inventory }) => {
     const item = items.find((row) => row.id === itemId);
-    if (!item) return refuse("err.itemMissing");
+    if (!item?.sold) return refuse("err.itemMissing");
+    const beat = floorToBeat(profile, item);
+    if (beat) return refuse("err.gearFloor", { floor: beat });
     const refused = purchaseRefusal(profile, item);
     if (refused) return { refused };
     if (item.kind !== "consumable" && inventoryQty(inventory, item.id) > 0) {
@@ -301,7 +311,7 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
       kind: "shop",
       success: true,
       message: { key: "log.shop.buy", params: { ...params, price }, refs },
-      item: { id: item.id, delta: 1 },
+      items: [{ id: item.id, delta: 1 }],
     };
   });
 }
@@ -324,7 +334,7 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
       kind: "item",
       success: true,
       message: { key: "log.item.use", ...namedItem(item), more },
-      item: { id: item.id, delta: -1 },
+      items: [{ id: item.id, delta: -1 }],
     };
   });
 }
@@ -338,7 +348,8 @@ export async function escapeLockout(lockout: Lockout, until: string): Promise<Ac
     const owned = inventoryQty(inventory, item.id);
     const result = planEscape(profile, item, owned, lockout, until, Date.now());
     if ("refused" in result) return result;
-    return { kind: "item", success: true, ...result };
+    const { message, item: change } = result;
+    return { kind: "item", success: true, message, items: change ? [change] : [] };
   });
 }
 
@@ -348,6 +359,8 @@ export async function equipItem(itemId: number): Promise<ActionResult> {
     if (!item) return refuse("err.itemMissing");
     if (item.kind === "consumable") return refuse("err.useInstead");
     if (inventoryQty(inventory, item.id) < 1) return refuse("err.buyFirst");
+    const beat = floorToBeat(profile, item);
+    if (beat) return refuse("err.gearFloor", { floor: beat });
 
     if (item.kind === "weapon") profile.equipped_weapon_id = item.id;
     if (item.kind === "armor") profile.equipped_armor_id = item.id;

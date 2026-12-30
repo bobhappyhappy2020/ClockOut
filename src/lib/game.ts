@@ -1,5 +1,4 @@
 import { encodeMessage, type Message } from "@/i18n/message";
-import { equippedBonuses } from "@/lib/bonuses";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -9,13 +8,12 @@ import type {
   GameSnapshot,
   InventoryRow,
   Item,
+  ItemChange,
   Profile,
 } from "@/lib/types";
 
-export { equippedBonuses };
-
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -220,21 +218,24 @@ export function blockedByStatus({
 }
 
 /**
- * Saves the profile, the item change and the memo together, or none of them.
+ * Saves the profile, the item changes and the memo together, or none of them.
  * Returns false when the player changed after `profile` was loaded.
  */
 export async function commitAction(
   profile: Profile,
   kind: string,
   message: Message,
-  item?: { id: number; delta: number },
+  items: ItemChange[] = [],
 ): Promise<boolean> {
   const { data, error } = await createServiceClient().rpc("commit_action", {
     p_user: profile.id,
     p_version: profile.version,
     p_profile: profile,
-    p_item: item?.id ?? null,
-    p_delta: item?.delta ?? 0,
+    p_items: items.map(({ id, delta, dropped }) => ({
+      item: id,
+      delta,
+      dropped: dropped ? delta : 0,
+    })),
     p_kind: kind,
     p_message: encodeMessage(message),
   });

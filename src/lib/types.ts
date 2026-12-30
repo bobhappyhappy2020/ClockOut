@@ -2,6 +2,53 @@ import type { Message } from "@/i18n/message";
 
 export type ItemKind = "consumable" | "weapon" | "armor";
 
+export type Rarity = "common" | "uncommon" | "rare";
+
+/** What armor blocks. See `SIGNATURES`. */
+export type SignatureType = "call" | "gossip" | "after-hours";
+
+/** `bosses.signature`: what a boss may do on its turn instead of a normal hit. It never misses. */
+export type Signature = {
+  /** Chance per boss turn. */
+  chance: number;
+  /** What armor can block it. null means none can. */
+  type: SignatureType | null;
+  /** Share of the player's maximum Mental Health, for each hit. */
+  damage: number;
+  /** Several hits instead of one, each with its own chance to land. */
+  hits?: { count: number; chance: number };
+  /** Chance that the player loses their next turn. */
+  lose_turn?: number;
+  /** Part of the player's next hit comes back at them. */
+  bounce?: boolean;
+  /** Boss turns during which the player's DEF counts for less. */
+  weaken?: number;
+  /** Happy lost, once per fight. */
+  happy?: number;
+};
+
+/** `items.effects`. Chances and shares are from 0 to 1. */
+export type GearEffects = {
+  /** Chance that a hit does 1 damage. */
+  jam?: number;
+  /** Chance of a critical hit. */
+  crit?: number;
+  /** Replaces `crit` on the low floors. */
+  crit_low?: number;
+  /** Share of the boss's HP lost on each of its next few turns after a hit. */
+  bleed?: number;
+  /** Share of maximum Mental Health healed by a hit. */
+  heal?: number;
+  /** Extra share of damage on every hit. */
+  splash?: number;
+  /** Taken off the boss's chance to hit. */
+  dodge?: number;
+  /** Chance that the boss's first turn does nothing. */
+  camo?: number;
+  /** Signatures that do nothing at all. */
+  block?: SignatureType[];
+};
+
 export type Item = {
   id: number;
   slug: string;
@@ -20,6 +67,14 @@ export type Item = {
   spd_bonus: number;
   dex_bonus: number;
   min_level: number;
+  /** Gear only: the boss that drops it, who has to be beaten to buy or wear it. */
+  floor: number | null;
+  rarity: Rarity | null;
+  effects: GearEffects;
+  /** False for gear the shop does not sell. */
+  sold: boolean;
+  /** Old gear only: what it turns into once that piece's floor is beaten. */
+  replaced_by: number | null;
 };
 
 export type Boss = {
@@ -40,6 +95,10 @@ export type Boss = {
   repeat_xp_reward: number;
   /** How long the boss is away after a fight, won or lost. */
   wait_minutes: number;
+  /** What makes it a fair fight, without better gear. Only advice. */
+  suggested_level: number;
+  suggested_training: number;
+  signature: Signature | null;
 };
 
 export type Profile = {
@@ -81,13 +140,22 @@ export type Profile = {
   /** Drinks used on `drinks_day`. Read them with `drinksLeft`. */
   drinks_today: number;
   drinks_day: string | null;
+  /** Wins on each floor. */
+  boss_wins: Record<string, number>;
+  /** Wins since each piece of gear last dropped, by item id. */
+  drop_misses: Record<string, number>;
 };
 
 export type InventoryRow = {
   user_id: string;
   item_id: number;
   quantity: number;
+  /** How many of them a boss dropped. The rest were bought or given. */
+  dropped: number;
 };
+
+/** One change to the inventory, saved with the action that caused it. */
+export type ItemChange = { id: number; delta: number; dropped?: boolean };
 
 export type ActionLog = {
   id: number;
@@ -149,12 +217,38 @@ export type ActionEffects = {
   equipped?: boolean;
 };
 
+export type FighterSide = "player" | "boss";
+
+/** Shown above the number when a turn is more than a plain hit or miss. */
+export type FightWord =
+  | "crit"
+  | "jammed"
+  | "bleed"
+  | "bounced"
+  | "stunned"
+  | "fooled"
+  | "blocked"
+  | "slides";
+
+/** What is still active after a turn, and for how many turns. */
+export type FightStatus = { stunned?: number; bounce?: number; weak?: number; bleed?: number };
+
+/** One step of the replay: a hit, a miss, or something that happens in between. */
 export type FightTurn = {
-  actor: "player" | "boss";
-  /** null when the attack missed. */
+  /** Who caused it. */
+  actor: FighterSide;
+  target: FighterSide;
+  /** null when nothing was hit. */
   damage: number | null;
+  word?: FightWord;
+  /** The boss used its signature attack. */
+  signature?: boolean;
+  /** Mental Health the player got back from this hit. */
+  heal?: number;
   playerHp: number;
   bossHp: number;
+  playerStatus: FightStatus;
+  bossStatus: FightStatus;
 };
 
 export type FightReport = {

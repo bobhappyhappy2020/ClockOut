@@ -12,11 +12,16 @@ import { translations } from "@/i18n/translations";
  * can be read back into messages and shown in either language.
  */
 
-const keyByEnglishName = new Map<string, string>(
-  Object.entries(translations.en)
+const keyByEnglishName = new Map<string, string>([
+  ...Object.entries(translations.en)
     .filter(([key]) => /^(crime|item|boss)\..+\.name$|^stat\.[a-z]+$/.test(key))
-    .map(([key, name]) => [name, key]),
-);
+    .map(([key, name]): [string, string] => [name, key]),
+  // What the bosses were called back then.
+  ["Floor 1 Senior", "boss.1.name"],
+  ["Floor 2 Manager", "boss.2.name"],
+  ["Floor 3 Director", "boss.3.name"],
+  ["Floor 4 VP", "boss.4.name"],
+]);
 
 function named(name: string, value: string): Pick<Message, "params" | "refs"> {
   const ref = keyByEnglishName.get(value);

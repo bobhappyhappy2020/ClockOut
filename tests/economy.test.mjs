@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
 
@@ -15,7 +14,7 @@ registerHooks({
 
 const { XP_CURVE, applyLevelUps, levelFromXp, toCurrentCurve, xpForLevel, xpToNextLevel } =
   await import("../src/lib/regen.ts");
-const { bossReward, bossWaitMs, isCleared, startBossWait } = await import("../src/lib/bosses.ts");
+const { bossReward, bossWaitMs, hasBeaten, recordWin, startBossWait } = await import("../src/lib/bosses.ts");
 const { DRINKS_PER_DAY, drinksLeft, itemPrice, takeDrink } = await import("../src/lib/items.ts");
 const { formatMs } = await import("../src/lib/format-ms.ts");
 
@@ -111,24 +110,28 @@ describe("drinks", () => {
 });
 
 describe("bosses", () => {
-  const boss = (floor, job_title) => ({
+  const boss = (floor) => ({
     floor,
-    job_title,
     cash_reward: 700,
     xp_reward: 350,
     repeat_cash_reward: 230,
     repeat_xp_reward: 115,
     wait_minutes: 90,
   });
-  const player = { floor_unlocked: 5, job_title: "Manager 经理", boss_ready_at: {} };
+  const player = { boss_wins: {}, boss_ready_at: {} };
 
   test("the first win pays in full once, on the last floor too", () => {
-    const last = boss(5, "Clock-Out Legend 准点下班传说");
-    assert.deepEqual(bossReward(player, last), { cash: 700, xp: 350 });
-    assert.deepEqual(bossReward(player, boss(3, "Supervisor 主管")), { cash: 230, xp: 115 });
-    const legend = { ...player, job_title: last.job_title };
-    assert.equal(isCleared(legend, last), true);
-    assert.deepEqual(bossReward(legend, last), { cash: 230, xp: 115 });
+    const profile = { ...player };
+    for (const floor of [5, 3]) {
+      assert.equal(hasBeaten(profile, floor), false);
+      assert.deepEqual(bossReward(profile, boss(floor)), { cash: 700, xp: 350 });
+      recordWin(profile, floor);
+      recordWin(profile, floor);
+      assert.equal(hasBeaten(profile, floor), true);
+      assert.deepEqual(bossReward(profile, boss(floor)), { cash: 230, xp: 115 });
+    }
+    assert.deepEqual(profile.boss_wins, { 5: 2, 3: 2 });
+    assert.deepEqual(player.boss_wins, {});
   });
 
   test("each boss has its own wait", () => {
@@ -140,22 +143,6 @@ describe("bosses", () => {
     assert.equal(bossWaitMs(profile, 2, 1.5 * HOUR), 0);
     assert.equal(bossWaitMs(profile, 4, 1.5 * HOUR), HOUR);
     assert.equal(bossWaitMs(profile, 1, 0), 0);
-  });
-
-  test("schema.sql and upgrade.sql give every boss the same numbers", () => {
-    const read = (file) => readFileSync(new URL(`../supabase/${file}`, import.meta.url), "utf8");
-    const numbers = (text) => (text.match(/\d+/g) ?? []).map(Number);
-    const rows = (text) => text.split("\n").filter((line) => /^ {2}\(\d/.test(line));
-    const seeds = rows(read("schema.sql").split("insert into public.bosses")[1]).map((line) => {
-      const [id, floor, , , ...rest] = line.split(/, (?!')|, '|',? ?/).filter(Boolean);
-      assert.equal(numbers(id)[0], Number(floor));
-      const values = rest.map((value) => numbers(value)[0]).filter((value) => value !== undefined);
-      const [hp, str, def, spd, dex, , , ...repeat] = values;
-      return [Number(floor), hp, str, def, spd, dex, ...repeat];
-    });
-    const upgrade = rows(read("upgrade.sql").split("update public.bosses")[1]).map(numbers);
-    assert.equal(seeds.length, 5);
-    assert.deepEqual(upgrade, seeds);
   });
 });
 

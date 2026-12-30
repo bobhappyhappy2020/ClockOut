@@ -173,7 +173,6 @@
   .tone-blue {
     color: var(--blue-light);
   }
-
   /* -------------------------------------------------------------- surfaces */
 
   /* Four offset shadows leave the corner pixels empty, which draws a stepped
@@ -490,15 +489,23 @@
     --tone: var(--blue-light);
   }
 
-  .feedback {
+  .feedback,
+  .callout {
     --tone: var(--mint);
-    margin-top: 0.4rem;
     border-radius: 4px;
     border-left: 6px solid var(--tone);
     background: var(--bg-deep);
     padding: 0.55rem 0.75rem;
     font-size: 0.875rem;
     line-height: 1.45;
+  }
+
+  .callout {
+    --tone: var(--pink);
+  }
+
+  .feedback {
+    margin-top: 0.4rem;
     animation: settle-in 180ms steps(4);
   }
 
@@ -652,7 +659,6 @@
     background: var(--blue-face);
     color: var(--bg-deep);
   }
-
   /* ------------------------------------------------------------------- hud */
 
   .shell {
@@ -1288,6 +1294,19 @@
     font-size: 1.25rem;
   }
 
+  .hit small {
+    display: block;
+    margin-bottom: 0.2rem;
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  .hit-heal {
+    top: 1.25rem;
+    color: var(--mint);
+    font-size: 1.125rem;
+  }
+
   /* Quick fights overlap their numbers, so neighbours float in different lanes. */
   .hit[data-lane="1"] {
     --lane: -1.75rem;
@@ -1301,6 +1320,16 @@
   }
   .modal-fight .bar-ghost {
     transition: width 260ms ease-in 160ms;
+  }
+
+  /* As high as one chip, so nothing jumps when a status starts or ends. */
+  .fight-status {
+    min-height: 1.75rem;
+  }
+
+  .fight-quote {
+    text-wrap: balance;
+    animation: shake 260ms steps(5);
   }
 
   /* Holds its height while the fight plays, so nothing jumps when it ends. */
