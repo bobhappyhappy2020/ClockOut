@@ -25,9 +25,10 @@ export type RegeneratingProfile = {
   hospital_until: string | null;
 };
 
+type RegenBar = "energy" | "nerve" | "life";
+
 export type RegenResult<T extends RegeneratingProfile> = {
   profile: T;
-  changed: boolean;
   jailActive: boolean;
   hospitalActive: boolean;
   jailRemainingMs: number;
@@ -40,37 +41,24 @@ function parseTime(value: string | null | undefined, fallback: number): number {
   return Number.isFinite(ms) ? ms : fallback;
 }
 
-function applyBarRegen(
-  current: number,
-  max: number,
-  updatedAt: string,
+function regenBar(
+  profile: RegeneratingProfile,
+  bar: RegenBar,
   intervalMs: number,
   now: number,
-): { value: number; updatedAt: string; changed: boolean } {
-  if (current >= max) {
-    const stamp = new Date(now).toISOString();
-    return {
-      value: max,
-      updatedAt: current > max ? stamp : updatedAt,
-      changed: current !== max,
-    };
+): void {
+  const max = profile[`${bar}_max`];
+  if (profile[bar] >= max) {
+    profile[bar] = max;
+    return;
   }
 
-  const last = parseTime(updatedAt, now);
-  if (last > now) {
-    // Spending no longer resets the stamp, so one from the future would freeze the bar.
-    return { value: current, updatedAt: new Date(now).toISOString(), changed: true };
-  }
-  const elapsed = now - last;
-  const ticks = Math.floor(elapsed / intervalMs);
-  if (ticks <= 0) {
-    return { value: current, updatedAt, changed: false };
-  }
-
-  const next = Math.min(max, current + ticks);
-  const leftover = elapsed - ticks * intervalMs;
-  const nextStamp = new Date(now - leftover).toISOString();
-  return { value: next, updatedAt: nextStamp, changed: next !== current };
+  // A stamp from the future counts as now. Spending does not reset the stamp,
+  // so without this it would freeze the bar.
+  const last = Math.min(now, parseTime(profile[`${bar}_updated_at`], now));
+  const ticks = Math.floor((now - last) / intervalMs);
+  profile[bar] = Math.min(max, profile[bar] + ticks);
+  profile[`${bar}_updated_at`] = new Date(last + ticks * intervalMs).toISOString();
 }
 
 /**
@@ -80,7 +68,7 @@ function applyBarRegen(
  */
 export function spendBar(
   profile: RegeneratingProfile,
-  bar: "energy" | "nerve" | "life",
+  bar: RegenBar,
   amount: number,
   now: number,
 ): void {
@@ -104,7 +92,6 @@ export function applyRegen<T extends RegeneratingProfile>(
   now = Date.now(),
 ): RegenResult<T> {
   const next = { ...profile };
-  let changed = false;
 
   const hospitalUntil = parseTime(profile.hospital_until, 0);
   const jailUntil = parseTime(profile.jail_until, 0);
@@ -115,64 +102,21 @@ export function applyRegen<T extends RegeneratingProfile>(
     next.hospital_until = null;
     next.life = next.life_max;
     hospitalActive = false;
-    changed = true;
   }
 
   if (profile.jail_until && jailUntil <= now) {
     next.jail_until = null;
     jailActive = false;
-    changed = true;
   }
 
-  const energy = applyBarRegen(
-    next.energy,
-    next.energy_max,
-    next.energy_updated_at,
-    ENERGY_REGEN_MS,
-    now,
-  );
-  if (energy.changed) {
-    next.energy = energy.value;
-    next.energy_updated_at = energy.updatedAt;
-    changed = true;
-  }
-
-  const nerve = applyBarRegen(
-    next.nerve,
-    next.nerve_max,
-    next.nerve_updated_at,
-    NERVE_REGEN_MS,
-    now,
-  );
-  if (nerve.changed) {
-    next.nerve = nerve.value;
-    next.nerve_updated_at = nerve.updatedAt;
-    changed = true;
-  }
-
-  if (next.happy > next.happy_max) {
-    next.happy = next.happy_max;
-    changed = true;
-  }
+  regenBar(next, "energy", ENERGY_REGEN_MS, now);
+  regenBar(next, "nerve", NERVE_REGEN_MS, now);
   // The ward's own countdown handles recovery while it is running.
-  if (!hospitalActive) {
-    const life = applyBarRegen(
-      next.life,
-      next.life_max,
-      next.life_updated_at,
-      LIFE_REGEN_MS,
-      now,
-    );
-    if (life.changed) {
-      next.life = life.value;
-      next.life_updated_at = life.updatedAt;
-      changed = true;
-    }
-  }
+  if (!hospitalActive) regenBar(next, "life", LIFE_REGEN_MS, now);
+  next.happy = Math.min(next.happy, next.happy_max);
 
   return {
     profile: next,
-    changed,
     jailActive,
     hospitalActive,
     jailRemainingMs: jailActive ? Math.max(0, jailUntil - now) : 0,

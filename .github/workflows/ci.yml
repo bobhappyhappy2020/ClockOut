@@ -27,3 +27,39 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  races:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start a local Supabase stack
+        run: npx --yes supabase@3.8.0 start --workdir tests
+      - name: Apply the schema
+        run: |
+          db=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$db" -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
+          psql "$db" -v ON_ERROR_STOP=1 -q -f supabase/upgrade.sql
+      - name: Point the app at the local stack
+        run: |
+          npx supabase@3.8.0 status --workdir tests -o env > "$RUNNER_TEMP/stack.env"
+          . "$RUNNER_TEMP/stack.env"
+          cat > .env.local <<EOF
+          NEXT_PUBLIC_SUPABASE_URL=$API_URL
+          NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+          EOF
+      - run: npm run build
+      - name: Race tests
+        run: |
+          npm run start > "$RUNNER_TEMP/app.log" 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsSo /dev/null http://localhost:3000/login
+          npm run test:races
+      - name: App log
+        if: failure()
+        run: cat "$RUNNER_TEMP/app.log"

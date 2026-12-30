@@ -67,6 +67,8 @@ export type Profile = {
   bathroom_ready_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Goes up on every change to the row. Saving needs the version that was loaded. */
+  version: number;
 };
 
 export type InventoryRow = {

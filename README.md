@@ -61,7 +61,9 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - Server Actions call `auth.getUser()` with the cookie session, then write with `SUPABASE_SERVICE_ROLE_KEY`.
 - `service_role` bypasses RLS but still needs explicit table grants in `schema.sql`.
 - `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code. Use the `service_role` secret, not the anon key.
-- Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation.
+- Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation. Page loads only display it; actions save it.
+- Every action saves through the `commit_action` database function: profile, item and memo together, or nothing. It refuses if the player changed since they were loaded (`profiles.version`), and the action starts again from the fresh row. Only `service_role` can execute it.
+- To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly.
 
 ## Bars
 
@@ -109,3 +111,13 @@ npm test
 ```
 
 `npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
+
+`npm run test:races` fires parallel requests at the real Server Actions. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+
+```bash
+npx supabase@3.8.0 start --workdir tests
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema.sql
+# Put the local URL and keys from `npx supabase@3.8.0 status --workdir tests` in .env.local.
+npm run build && npm run start
+npm run test:races # in another terminal
+```
