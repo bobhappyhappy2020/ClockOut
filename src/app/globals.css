@@ -1069,6 +1069,13 @@
     line-height: 1.3;
   }
 
+  /* No room for equal columns, so each is as wide as its number. */
+  @container card (max-width: 14rem) {
+    .boss-stats {
+      grid-template-columns: repeat(5, auto);
+    }
+  }
+
   .boss-card[data-current="true"] {
     --edge: var(--yellow);
   }
