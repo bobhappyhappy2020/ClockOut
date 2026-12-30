@@ -158,19 +158,21 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         {item.sold ? <span className="price digits">{t("shop.price", { n: price })}</span> : null}
       </header>
       <p className="card-blurb">{itemBlurb(lang, item)}</p>
-      <div className="chips">
-        {effects.map((effect) => (
-          <span key={effect} className="chip chip-mint">
-            {effect}
-          </span>
-        ))}
-        {drinks === null ? null : (
-          <span className={`chip ${enoughDrinks ? "chip-blue" : "chip-pink"}`}>
-            <PixelIcon name="coffee" size={18} />
-            {t("shop.drinks", { left: drinks, max: DRINKS_PER_DAY })}
-          </span>
-        )}
-      </div>
+      {effects.length || drinks !== null ? (
+        <div className="chips">
+          {effects.map((effect) => (
+            <span key={effect} className="chip chip-mint">
+              {effect}
+            </span>
+          ))}
+          {drinks === null ? null : (
+            <span className={`chip ${enoughDrinks ? "chip-blue" : "chip-pink"}`}>
+              <PixelIcon name="coffee" size={18} />
+              {t("shop.drinks", { left: drinks, max: DRINKS_PER_DAY })}
+            </span>
+          )}
+        </div>
+      ) : null}
       <GearEffectLines item={item} />
       {rarity && item.floor ? (
         <p className="muted text-sm">

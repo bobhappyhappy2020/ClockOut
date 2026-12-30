@@ -106,9 +106,12 @@ A boss is one row in `bosses` and a piece of gear is one row in `items`. Their n
 - **Job titles:** beating a boss gives its `job_title` if that is better than the player's own. Whoever beat the CEO while he was on Floor 5 keeps "Clock-Out Legend".
 - **Drops:** every win on a floor rolls once for each piece with that `floor`. The chance and the guarantee depend on the rarity: `DROP_RATES` in `src/lib/gear.ts`. `profiles.drop_misses` counts wins without a piece, by item id.
 - **Beating a floor:** `profiles.boss_wins` counts wins by floor. Gear above Floor 1 can only be bought or worn after its floor is beaten; the server checks it.
-- **Copies:** `player_inventory.dropped` is how many copies came from bosses. The others were bought.
-- **Not for sale:** `items.sold = false` keeps a piece out of the shop. Legendary and Mythic gear only drops, and its `price` is what it counts as worth in the balance. With `replaced_by`, owners of old gear get the new piece when they next win on its floor.
-- **Who can read the rows:** the game reads `items` and `bosses` as the server. Players can only read them up to Floor 5, because servers from before Floor 6 read them as the player and cannot show anything newer. A row with a new kind of effect or rarity needs the same care: the SQL runs before the deploy.
+- **Other loot:** every win also rolls once for each line of its floor in `FLOOR_LOOT` in `src/lib/gear.ts`: an item, or cash.
+- **Spare copies:** the last copy of a piece always stays. A spare can be sold, or put into the one that stays. `UPGRADE` and `RESALE` in `src/lib/gear.ts` say how many upgrades there are, what they add and cost, and what a sale pays, as shares of the item's `price`. `player_inventory.upgrades` counts them. Upgrades raise stats, not effects.
+- **Perks and valuables:** a perk is used up like a snack, and its `effects` are the `PerkEffects` type. A valuable can only be sold, at the same share of its `price` as spare gear, so the Fake Luxury Watch costs what a real one does.
+- **Which copies came from where:** `player_inventory.dropped` is how many copies came from bosses. The others were bought. Selling and upgrading take bought copies first. If bought and upgraded copies must never change hands one day, a player can part with `dropped` copies, or with at most `quantity - 1` of them when `upgrades` is above 0.
+- **Not for sale:** `items.sold = false` keeps a piece out of the shop. Legendary and Mythic gear only drops, and its `price` is what upgrades and sales are worked out from. With `replaced_by`, owners of old gear get the new piece when they next win on its floor.
+- **Who can read the rows:** the game reads `items` and `bosses` as the server. Players can only read them up to Floor 5, because servers from before Floor 6 read them as the player and cannot show anything newer. The SQL runs before the deploy, so a new item reaches the live server first. A server leaves out every item it has no text for, so new rows wait for the code that knows them.
 
 To add a boss or any item:
 
