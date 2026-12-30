@@ -1,0 +1,68 @@
+import type { CrimeDef } from "@/lib/types";
+
+export const CRIMES: CrimeDef[] = [
+  {
+    id: "fake-busy",
+    tier: 1,
+    name: "Pretend Busy",
+    nameZh: "假装很忙",
+    blurb: "Open fifty tabs and nod at nobody. Low risk, pocket change.",
+    nerveCost: 2,
+    successChance: 88,
+    cashMin: 12,
+    cashMax: 28,
+    xp: 8,
+    jailChance: 0,
+    jailMs: 0,
+    failLife: 2,
+  },
+  {
+    id: "fake-sick-leave",
+    tier: 2,
+    name: "Fake Sick Leave",
+    nameZh: "装病请假",
+    blurb: "A cough emoji and a vague fever. HR might actually check.",
+    nerveCost: 3,
+    successChance: 70,
+    cashMin: 30,
+    cashMax: 55,
+    xp: 16,
+    jailChance: 18,
+    jailMs: 4 * 60 * 1000,
+    failLife: 6,
+  },
+  {
+    id: "forward-confidential",
+    tier: 3,
+    name: "Forward Confidential Mail",
+    nameZh: "转发机密邮件",
+    blurb: "That deck was marked INTERNAL. You forwarded it anyway.",
+    nerveCost: 5,
+    successChance: 52,
+    cashMin: 70,
+    cashMax: 120,
+    xp: 28,
+    jailChance: 42,
+    jailMs: 7 * 60 * 1000,
+    failLife: 10,
+  },
+  {
+    id: "reply-all-roast",
+    tier: 4,
+    name: "Reply-All Roast",
+    nameZh: "回复全部开喷",
+    blurb: "You hit Reply All on the CEO's all-hands thread. Career optional.",
+    nerveCost: 8,
+    successChance: 34,
+    cashMin: 140,
+    cashMax: 240,
+    xp: 48,
+    jailChance: 72,
+    jailMs: 12 * 60 * 1000,
+    failLife: 16,
+  },
+];
+
+export function getCrime(id: string): CrimeDef | undefined {
+  return CRIMES.find((crime) => crime.id === id);
+}

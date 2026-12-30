@@ -1,0 +1,119 @@
+export type ItemKind = "consumable" | "weapon" | "armor";
+
+export type Item = {
+  id: number;
+  slug: string;
+  name: string;
+  name_zh: string;
+  kind: ItemKind;
+  price: number;
+  description: string;
+  energy_delta: number;
+  happy_delta: number;
+  life_delta: number;
+  clears_hospital: boolean;
+  clears_jail: boolean;
+  str_bonus: number;
+  def_bonus: number;
+  spd_bonus: number;
+  dex_bonus: number;
+  min_level: number;
+};
+
+export type Boss = {
+  id: number;
+  floor: number;
+  name: string;
+  name_zh: string;
+  hp: number;
+  strength: number;
+  defense: number;
+  speed: number;
+  dexterity: number;
+  cash_reward: number;
+  xp_reward: number;
+  job_title: string;
+};
+
+export type Profile = {
+  id: string;
+  username: string;
+  cash: number;
+  xp: number;
+  level: number;
+  energy: number;
+  energy_max: number;
+  nerve: number;
+  nerve_max: number;
+  happy: number;
+  happy_max: number;
+  life: number;
+  life_max: number;
+  strength: number;
+  defense: number;
+  speed: number;
+  dexterity: number;
+  job_title: string;
+  floor_unlocked: number;
+  equipped_weapon_id: number | null;
+  equipped_armor_id: number | null;
+  energy_updated_at: string;
+  nerve_updated_at: string;
+  jail_until: string | null;
+  hospital_until: string | null;
+  bathroom_ready_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InventoryRow = {
+  user_id: string;
+  item_id: number;
+  quantity: number;
+};
+
+export type ActionLog = {
+  id: number;
+  user_id: string;
+  kind: string;
+  message: string;
+  created_at: string;
+};
+
+export type CrimeDef = {
+  id: string;
+  tier: number;
+  name: string;
+  nameZh: string;
+  blurb: string;
+  nerveCost: number;
+  successChance: number;
+  cashMin: number;
+  cashMax: number;
+  xp: number;
+  jailChance: number;
+  jailMs: number;
+  failLife: number;
+};
+
+export type TrainStat = "strength" | "defense" | "speed" | "dexterity";
+
+export type GameSnapshot = {
+  profile: Profile;
+  items: Item[];
+  inventory: InventoryRow[];
+  bosses: Boss[];
+  logs: ActionLog[];
+  jailActive: boolean;
+  hospitalActive: boolean;
+  jailRemainingMs: number;
+  hospitalRemainingMs: number;
+  bathroomRemainingMs: number;
+  serviceRoleReady: boolean;
+};
+
+export type ActionResult = {
+  ok: boolean;
+  message: string;
+  fightLog?: string[];
+};
