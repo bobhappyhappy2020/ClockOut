@@ -112,4 +112,12 @@ npm test
 
 `npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
 
-`npm run test:races` fires parallel requests at the real Server Actions. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. Start a local Supabase stack, apply `supabase/schema.sql`, build and start the app against it, then run it. `.github/workflows/ci.yml` shows the exact steps.
+`npm run test:races` fires parallel requests at the real Server Actions. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+
+```bash
+npx supabase@3.8.0 start --workdir tests
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema.sql
+# Put the local URL and keys from `npx supabase@3.8.0 status --workdir tests` in .env.local.
+npm run build && npm run start
+npm run test:races # in another terminal
+```

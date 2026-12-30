@@ -1,0 +1,15 @@
+{
+  // Local stack for `npm run test:races`. Not linked to any hosted project.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "clock-out-tests",
+  "api": { "auto_expose_new_tables": false },
+  "auth": {
+    // The tests sign in many players within a few minutes.
+    "rate_limit": { "sign_in_sign_ups": 10000, "token_verifications": 10000 }
+  },
+  "realtime": { "enabled": false },
+  "studio": { "enabled": false },
+  "storage": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}

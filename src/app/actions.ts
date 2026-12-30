@@ -201,6 +201,7 @@ export async function trainStat(stat: TrainStat): Promise<ActionResult> {
 export async function fightBoss(floor: number): Promise<ActionResult> {
   return takeTurn("err.boss", async (player) => {
     const { profile, items, now } = player;
+    if (!Number.isInteger(floor)) return refuse("err.bossMissing");
     const blocked = blockedByStatus(player);
     if (blocked) return { refused: blocked };
 
