@@ -173,7 +173,6 @@ const en = {
   "shop.effect.life": "+{n} Mental Health",
   "shop.effect.hospital": "Leaves Burnout Ward",
   "shop.effect.jail": "Leaves HR Detention",
-  "shop.effect.onBuy": "+{n} Morale on purchase too",
   "item.iced-americano.name": "Iced Americano",
   "item.iced-americano.blurb": "Restores Coffee / Sanity. The unofficial office IV drip.",
   "item.bubble-tea.name": "Bubble Tea",
@@ -243,7 +242,9 @@ const en = {
   "log.shop.morale": "Morale +{n}.",
   "log.item.use": "Used {item}.",
   "log.gear.equip": "Equipped {item}.",
+  // Memos saved before the real gain was recorded.
   "log.break": "Long bathroom break. Scrolled in peace. Morale +20.",
+  "log.breakTaken": "Long bathroom break. Scrolled in peace.",
 
   "combat.start": "{player} clocks in against {boss}.",
   "combat.playerHit": "Turn {round}: You hit for {dmg}. {boss} HP {hp}.",
@@ -514,7 +515,6 @@ const zh: Record<MessageKey, string> = {
   "shop.effect.life": "心态 +{n}",
   "shop.effect.hospital": "提前离开过劳病房",
   "shop.effect.jail": "提前离开小黑屋",
-  "shop.effect.onBuy": "购买时另得快乐 +{n}",
   "item.iced-americano.name": "冰美式",
   "item.iced-americano.blurb": "恢复精力。打工人的非官方续命水。",
   "item.bubble-tea.name": "珍珠奶茶",
@@ -585,6 +585,7 @@ const zh: Record<MessageKey, string> = {
   "log.item.use": "使用了{item}。",
   "log.gear.equip": "装备了{item}。",
   "log.break": "带薪如厕，安静地刷了会儿手机。快乐 +20。",
+  "log.breakTaken": "带薪如厕，安静地刷了会儿手机。",
 
   "combat.start": "{player} 向{boss}发起挑战。",
   "combat.playerHit": "第 {round} 回合：你造成 {dmg} 点伤害，{boss}剩余血量 {hp}。",

@@ -107,6 +107,13 @@ function namedBoss(boss: Boss) {
   return named("boss", `boss.${boss.floor}.name`, boss.name);
 }
 
+/** Adds Morale up to the player's maximum. The memo reports what was really added. */
+function addMorale(profile: Player["profile"], amount: number): Message {
+  const before = profile.happy;
+  profile.happy = clamp(before + amount, 0, profile.happy_max);
+  return { key: "log.shop.morale", params: { n: profile.happy - before } };
+}
+
 function levelUpNote(leveled: number, level: number): Message[] {
   return leveled ? [{ key: "log.levelUp", params: { level } }] : [];
 }
@@ -288,16 +295,11 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
     }
 
     profile.cash -= item.price;
-    const more: Message[] = [];
-    if (item.slug === "desk-gadgets") {
-      profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
-      more.push({ key: "log.shop.morale", params: { n: item.happy_delta } });
-    }
 
     return {
       kind: "shop",
       success: true,
-      message: { key: "log.shop.buy", params: { ...params, price: item.price }, refs, more },
+      message: { key: "log.shop.buy", params: { ...params, price: item.price }, refs },
       item: { id: item.id, delta: 1 },
     };
   });
@@ -321,13 +323,13 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     }
 
     profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
-    profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
+    const more = item.happy_delta ? [addMorale(profile, item.happy_delta)] : [];
     profile.life = clamp(profile.life + item.life_delta, 0, profile.life_max);
 
     return {
       kind: "item",
       success: true,
-      message: { key: "log.item.use", ...namedItem(item) },
+      message: { key: "log.item.use", ...namedItem(item), more },
       item: { id: item.id, delta: -1 },
     };
   });
@@ -358,8 +360,8 @@ export async function takeBathroomBreak(): Promise<ActionResult> {
       return refuse("err.stall");
     }
 
-    profile.happy = clamp(profile.happy + 20, 0, profile.happy_max);
+    const gained = addMorale(profile, 20);
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();
-    return { kind: "break", success: true, message: { key: "log.break" } };
+    return { kind: "break", success: true, message: { key: "log.breakTaken", more: [gained] } };
   });
 }
