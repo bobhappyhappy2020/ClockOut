@@ -280,7 +280,7 @@ const en = {
   "pop.error": "FAILED",
   "pop.equipped": "EQUIPPED",
 
-  "level.refill": "All four bars are full.",
+  "level.refill": "All four bars full!",
   "level.title": "Level up! You are L{level}",
   "level.body": "Coffee +{energy}, Audacity +{nerve}, Happy +{happy} and Mental Health +{life} max.",
 
