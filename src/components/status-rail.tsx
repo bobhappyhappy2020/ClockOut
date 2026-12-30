@@ -15,6 +15,14 @@ export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId })
     [t("rail.nextEnergy"), game.nextEnergyMs ? formatMs(game.nextEnergyMs) : t("rail.full")],
     [t("rail.nextNerve"), game.nextNerveMs ? formatMs(game.nextNerveMs) : t("rail.full")],
     [
+      t("rail.nextLife"),
+      game.hospitalActive
+        ? t("rail.paused")
+        : game.nextLifeMs
+          ? formatMs(game.nextLifeMs)
+          : t("rail.full"),
+    ],
+    [
       t("rail.stall"),
       game.bathroomRemainingMs ? formatMs(game.bathroomRemainingMs) : t("rail.stallFree"),
     ],

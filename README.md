@@ -11,7 +11,7 @@ The click loop (crimes, training, shop, boss fights) runs in Next.js Server Acti
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` (server-only)
-3. In the Supabase SQL editor, run `supabase/schema.sql`. That file grants `authenticated` read access and `service_role` write access. New Supabase projects do not grant Data API privileges automatically; without the `service_role` grants, crimes, training, fights, and the shop fail with `permission denied for table profiles`. If an older copy of `schema.sql` was already applied, also run `supabase/service-role-grants.sql`.
+3. In the Supabase SQL editor, run `supabase/schema.sql`. That file grants `authenticated` read access and `service_role` write access. New Supabase projects do not grant Data API privileges automatically; without the `service_role` grants, crimes, training, fights, and the shop fail with `permission denied for table profiles`. If an older copy of `schema.sql` was already applied, run `supabase/upgrade.sql` instead.
 4. Install and start:
 
 ```bash
@@ -63,6 +63,17 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - `SUPABASE_SERVICE_ROLE_KEY` is **server-only**. Never prefix it with `NEXT_PUBLIC_`, and never put it in client code. Use the `service_role` secret, not the anon key.
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation.
 
+## Bars
+
+| Bar | Refills | Notes |
+|---|---|---|
+| Coffee / Sanity | +1 every 2 minutes | |
+| Audacity | +1 every 5 minutes | |
+| Mental Health | +1 every 6 minutes | Paused in the Burnout Ward. Slower than risky crimes drain it, so burnout still matters. |
+| Morale | Snacks and breaks only | |
+
+The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
+
 ## Languages
 
 The interface shows one language at a time: English by default, Simplified Chinese from the Settings button. The choice is kept in `localStorage`.
@@ -82,7 +93,9 @@ Set the same env vars in the Vercel project:
 
 Add the Vercel URLs to the Supabase redirect allow list, as described under [Auth](#auth).
 
-If dashboard buttons return `permission denied for table …`, re-run `supabase/service-role-grants.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
+Merging to `main` deploys to production, but the database is updated by hand. When a change touches `supabase/upgrade.sql`, run that file in the SQL editor **before** merging. It only adds things, so the live code keeps working, and it is safe to run twice. If it was missed, the game says the database needs an update and saves nothing.
+
+If dashboard buttons return `permission denied for table …`, run `supabase/upgrade.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
 
 ## Scripts
 
@@ -90,4 +103,9 @@ If dashboard buttons return `permission denied for table …`, re-run `supabase/
 npm run dev
 npm run build
 npm run start
+npm run lint
+npm run typecheck
+npm test
 ```
+
+`npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.

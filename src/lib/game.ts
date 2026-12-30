@@ -15,7 +15,7 @@ import type {
 export { equippedBonuses };
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -73,6 +73,7 @@ export async function persistRegen(profile: Profile): Promise<Profile> {
       life: regen.profile.life,
       energy_updated_at: regen.profile.energy_updated_at,
       nerve_updated_at: regen.profile.nerve_updated_at,
+      life_updated_at: regen.profile.life_updated_at,
       jail_until: regen.profile.jail_until,
       hospital_until: regen.profile.hospital_until,
       updated_at: new Date(now).toISOString(),
@@ -272,6 +273,7 @@ export async function saveProfile(profile: Profile): Promise<void> {
       equipped_armor_id: profile.equipped_armor_id,
       energy_updated_at: profile.energy_updated_at,
       nerve_updated_at: profile.nerve_updated_at,
+      life_updated_at: profile.life_updated_at,
       jail_until: profile.jail_until,
       hospital_until: profile.hospital_until,
       bathroom_ready_at: profile.bathroom_ready_at,

@@ -3,6 +3,7 @@ import type { Message, MessageKey } from "@/i18n/message";
 const KNOWN: Array<[RegExp, MessageKey]> = [
   [/^SUPABASE_SERVICE_ROLE_KEY has role/, "err.serviceRoleWrong"],
   [/^SUPABASE_SERVICE_ROLE_KEY is/, "err.serviceRoleMissing"],
+  [/^column [\w.]+ does not exist|^Could not find the .* in the schema cache/, "err.databaseOutdated"],
   [/^No profile row yet/, "err.noProfileSetup"],
   [/^Not signed in/, "err.signedOut"],
   [/^Supabase is not configured|^Supabase environment variables/, "err.unconfigured"],

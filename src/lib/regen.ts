@@ -1,5 +1,10 @@
 export const ENERGY_REGEN_MS = 2 * 60 * 1000;
 export const NERVE_REGEN_MS = 5 * 60 * 1000;
+/**
+ * About 10 points an hour. That outpaces the two safe crimes, but not the two
+ * risky ones, so chaining risky crimes still ends in the Burnout Ward.
+ */
+export const LIFE_REGEN_MS = 6 * 60 * 1000;
 export const HOSPITAL_MS = 8 * 60 * 1000;
 export const BATHROOM_COOLDOWN_MS = 60 * 1000;
 export const XP_PER_LEVEL = 80;
@@ -15,6 +20,7 @@ export type RegeneratingProfile = {
   life_max: number;
   energy_updated_at: string;
   nerve_updated_at: string;
+  life_updated_at: string;
   jail_until: string | null;
   hospital_until: string | null;
 };
@@ -51,7 +57,11 @@ function applyBarRegen(
   }
 
   const last = parseTime(updatedAt, now);
-  const elapsed = Math.max(0, now - last);
+  if (last > now) {
+    // Spending no longer resets the stamp, so one from the future would freeze the bar.
+    return { value: current, updatedAt: new Date(now).toISOString(), changed: true };
+  }
+  const elapsed = now - last;
   const ticks = Math.floor(elapsed / intervalMs);
   if (ticks <= 0) {
     return { value: current, updatedAt, changed: false };
@@ -61,6 +71,24 @@ function applyBarRegen(
   const leftover = elapsed - ticks * intervalMs;
   const nextStamp = new Date(now - leftover).toISOString();
   return { value: next, updatedAt: nextStamp, changed: next !== current };
+}
+
+/**
+ * Takes points off a bar that `applyRegen` has already brought up to `now`.
+ * The refill timer starts when a full bar is first spent. After that it keeps
+ * running, so the part of the interval already waited is never lost.
+ */
+export function spendBar(
+  profile: RegeneratingProfile,
+  bar: "energy" | "nerve" | "life",
+  amount: number,
+  now: number,
+): void {
+  if (amount <= 0) return;
+  if (profile[bar] >= profile[`${bar}_max`]) {
+    profile[`${bar}_updated_at`] = new Date(now).toISOString();
+  }
+  profile[bar] = Math.max(0, profile[bar] - amount);
 }
 
 export function xpForLevel(level: number): number {
@@ -126,9 +154,20 @@ export function applyRegen<T extends RegeneratingProfile>(
     next.happy = next.happy_max;
     changed = true;
   }
-  if (next.life > next.life_max) {
-    next.life = next.life_max;
-    changed = true;
+  // The ward's own countdown handles recovery while it is running.
+  if (!hospitalActive) {
+    const life = applyBarRegen(
+      next.life,
+      next.life_max,
+      next.life_updated_at,
+      LIFE_REGEN_MS,
+      now,
+    );
+    if (life.changed) {
+      next.life = life.value;
+      next.life_updated_at = life.updatedAt;
+      changed = true;
+    }
   }
 
   return {

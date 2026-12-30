@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ENERGY_REGEN_MS, NERVE_REGEN_MS, applyRegen } from "@/lib/regen";
+import { ENERGY_REGEN_MS, LIFE_REGEN_MS, NERVE_REGEN_MS, applyRegen } from "@/lib/regen";
 import type { GameSnapshot } from "@/lib/types";
 
 export type LiveSnapshot = GameSnapshot & {
   /** Time until the next point, or 0 when the bar is full. */
   nextEnergyMs: number;
   nextNerveMs: number;
+  nextLifeMs: number;
 };
 
 function untilNextPoint(updatedAt: string, intervalMs: number, now: number): number {
@@ -56,6 +57,10 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
       nextNerveMs:
         profile.nerve < profile.nerve_max
           ? untilNextPoint(profile.nerve_updated_at, NERVE_REGEN_MS, now)
+          : 0,
+      nextLifeMs:
+        profile.life < profile.life_max
+          ? untilNextPoint(profile.life_updated_at, LIFE_REGEN_MS, now)
           : 0,
     };
   }, [snapshot, elapsed]);
