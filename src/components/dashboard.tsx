@@ -95,9 +95,14 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
 
   function run(action: () => Promise<ActionResult>) {
     startTransition(async () => {
-      const result = await action();
-      setNotice(result.message);
-      setFightLog(result.fightLog ?? null);
+      try {
+        const result = await action();
+        setNotice(result.message);
+        setFightLog(result.fightLog ?? null);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Action failed.");
+        setFightLog(null);
+      }
     });
   }
 
