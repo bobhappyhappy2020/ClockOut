@@ -1446,6 +1446,40 @@
     outline-offset: 0;
   }
 
+  .train-count {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.6rem;
+    margin-bottom: 0.4rem;
+  }
+
+  /* The bottom margin lines the box up with the face of the button beside it. */
+  .train-count .field {
+    min-width: 0;
+    flex-grow: 1;
+    margin-bottom: 8px;
+  }
+
+  .train-count input {
+    color: var(--yellow);
+    font-family: var(--font-digits);
+    font-size: 1.25rem;
+    text-align: center;
+  }
+
+  .train-count input[aria-invalid="true"] {
+    color: var(--pink-light);
+  }
+
+  .train-count .key {
+    flex-shrink: 0;
+  }
+
+  .train-count .key:disabled {
+    opacity: 1;
+    cursor: not-allowed;
+  }
+
   .or {
     display: flex;
     align-items: center;
