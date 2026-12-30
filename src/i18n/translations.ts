@@ -95,7 +95,7 @@ const en = {
   "lock.hospital": "Burnout Ward",
   "lock.hospitalHint": "You are on medical leave. Wait it out, or find some paperwork.",
   "lock.useOwned": "Use your {item} (free)",
-  "lock.buyAndUse": "Buy & use {item} ${price}",
+  "lock.buyAndUse": "Buy and use {item} ${price}",
   "lock.owned": "You have {n}",
 
   "desk.stats": "Office stats",
