@@ -21,11 +21,16 @@ import { PixelIcon } from "@/components/pixel-icons";
 import { StatusRail } from "@/components/status-rail";
 import { toErrorMessage } from "@/i18n/errors";
 import { bossName } from "@/i18n/message";
+import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
+import { DRINKS_PER_DAY } from "@/lib/items";
 import type { ActionEffects, ActionResult, GameSnapshot } from "@/lib/types";
 import { useLiveSnapshot } from "@/lib/use-live-snapshot";
 
 const COOLDOWN_MS = 700;
 const LEVEL_UP_MS = 5000;
+
+/** The game numbers the area introductions mention. */
+const BLURB_PARAMS = { coffee: TRAIN_COST, happy: TRAIN_HAPPY, drinks: DRINKS_PER_DAY };
 
 const AREA_VIEWS = {
   desk: AreaDesk,
@@ -127,7 +132,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
               <PixelIcon name={tab} size={36} />
               <div>
                 <h1 className="heading">{t(`nav.${tab}`)}</h1>
-                <p>{t(`nav.${tab}.blurb`)}</p>
+                <p>{t(`nav.${tab}.blurb`, BLURB_PARAMS)}</p>
               </div>
             </header>
             {game.serviceRoleReady ? null : (

@@ -1,4 +1,5 @@
 import { PixelIcon, type SpriteName } from "@/components/pixel-icons";
+import { formatNumber } from "@/i18n/number";
 
 export type Tone = "pink" | "yellow" | "mint" | "blue";
 
@@ -21,7 +22,7 @@ export function PixelBar({
   text?: string;
 }) {
   const percent = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
-  const readout = text ?? `${value}/${max}`;
+  const readout = text ?? `${formatNumber(value)}/${formatNumber(max)}`;
   return (
     <div className="bar" data-tone={tone}>
       {icon ? <PixelIcon name={icon} size={24} className="bar-icon" /> : null}

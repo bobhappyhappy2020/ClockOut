@@ -7,6 +7,7 @@ import { useLanguage } from "@/components/language-provider";
 import { lockReason } from "@/lib/lock-reason";
 import type { Tone } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
+import { formatNumber } from "@/i18n/number";
 import { equippedBonuses } from "@/lib/bonuses";
 import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
 import { maxSessions, readSessionCount } from "@/lib/training";
@@ -65,8 +66,8 @@ function TrainCard({
           <small className="muted">{t(`stat.${stat}.abbr`)}</small>
         </h2>
         <span className={`digits text-3xl tone-${tone}`}>
-          {value}
-          {extra ? <small> +{extra}</small> : null}
+          {formatNumber(value)}
+          {extra ? <small> +{formatNumber(extra)}</small> : null}
         </span>
       </header>
       <p className="card-blurb">{t(`stat.${stat}.blurb`)}</p>

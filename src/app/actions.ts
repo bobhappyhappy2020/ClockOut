@@ -33,7 +33,7 @@ import {
   purchaseRefusal,
   takeDrink,
 } from "@/lib/items";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, spendBar } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, BATHROOM_HAPPY, HOSPITAL_MS, applyLevelUps, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
 import { isTrainStat, planTraining } from "@/lib/training";
@@ -366,7 +366,7 @@ export async function takeBathroomBreak(): Promise<ActionResult> {
     const wait = Date.parse(profile.bathroom_ready_at ?? "") - now;
     if (wait > 0) return { ...refuse("err.stall", { time: formatMs(wait) }), over: true };
 
-    const gained = addMorale(profile, 20);
+    const gained = addMorale(profile, BATHROOM_HAPPY);
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();
     return { kind: "break", success: true, message: { key: "log.breakTaken", more: [gained] } };
   });

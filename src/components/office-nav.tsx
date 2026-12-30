@@ -5,6 +5,7 @@ import { PixelBar } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
 import { SettingsButton } from "@/components/settings-modal";
 import { jobTitle } from "@/i18n/message";
+import { formatNumber } from "@/i18n/number";
 import { xpForLevel, xpToNextLevel } from "@/lib/regen";
 import type { Profile } from "@/lib/types";
 
@@ -29,7 +30,7 @@ export function PlayerBadge({ profile }: { profile: Profile }) {
           label={t("hud.level", { level: profile.level })}
           value={into}
           max={needed}
-          text={t("hud.xp", { xp: `${into}/${needed}` })}
+          text={t("hud.xp", { xp: `${formatNumber(into)}/${formatNumber(needed)}` })}
         />
       </div>
     </section>
