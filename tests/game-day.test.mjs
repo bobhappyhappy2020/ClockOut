@@ -13,7 +13,7 @@ registerHooks({
 });
 
 const { gameDay, nextDailyReset } = await import("../src/lib/game-day.ts");
-const { formatDate, formatMoment, formatTime, formatWeekday } = await import("../src/i18n/time.ts");
+const { formatDate, formatTime, formatWeekday } = await import("../src/i18n/time.ts");
 
 const DAY = 24 * 60 * 60 * 1000;
 const MIDNIGHT = Date.parse("2026-12-31T00:00:00+08:00");
@@ -63,9 +63,4 @@ test("the game day matches the time zone database all year", () => {
   for (let ms = MIDNIGHT; ms < MIDNIGHT + 366 * DAY; ms += 7 * 60 * 60 * 1000) {
     assert.equal(gameDay(ms), parts.format(ms));
   }
-});
-
-test("a moment shows its date only when it is not today", () => {
-  assert.equal(formatMoment("en", MIDNIGHT - 60_000, MIDNIGHT - 1), "11:59 PM");
-  assert.equal(formatMoment("en", MIDNIGHT - 60_000, MIDNIGHT), "30 Dec 11:59 PM");
 });

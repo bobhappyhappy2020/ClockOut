@@ -277,6 +277,7 @@
   .memo-list time {
     color: #5c3f0b;
     font-size: 0.8125rem;
+    white-space: nowrap;
   }
 
   /* ------------------------------------------------------------------ keys */

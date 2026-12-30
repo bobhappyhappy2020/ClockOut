@@ -122,7 +122,14 @@ export function Vitals({ game }: { game: LiveSnapshot }) {
                 setOpen((current) => (current === id && !hovering ? null : id));
               }}
             />
-            <div id={`${tipId}-${id}`} role="tooltip" className="vital-tip" hidden={open !== id}>
+            {/* On a phone it can cover the bar below, so tapping it puts it away. */}
+            <div
+              id={`${tipId}-${id}`}
+              role="tooltip"
+              className="vital-tip"
+              hidden={open !== id}
+              onClick={() => close(id)}
+            >
               <p>{render(first)}</p>
               <p>{render(second)}</p>
             </div>

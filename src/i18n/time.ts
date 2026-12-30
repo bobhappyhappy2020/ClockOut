@@ -1,5 +1,5 @@
 import { translate, type Lang } from "@/i18n/message";
-import { gameDay, malaysiaClock } from "@/lib/game-day";
+import { malaysiaClock } from "@/lib/game-day";
 
 /*
  * Every time the player reads is Malaysia time. The text is built by hand
@@ -30,10 +30,4 @@ export function formatDate(lang: Lang, ms: number): string {
 /** "Wed", or "周三". */
 export function formatWeekday(lang: Lang, ms: number): string {
   return translate(lang, "time.weekdays").split(" ")[malaysiaClock(ms).getUTCDay()];
-}
-
-/** The time alone for today, or the date and time for any other day. */
-export function formatMoment(lang: Lang, ms: number, now: number): string {
-  const time = formatTime(lang, ms);
-  return gameDay(ms) === gameDay(now) ? time : `${formatDate(lang, ms)} ${time}`;
 }
