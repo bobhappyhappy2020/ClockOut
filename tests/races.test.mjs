@@ -20,6 +20,7 @@ for (const url of [APP, API]) {
 
 const COFFEE = 1;
 const FAKE_MC = 5;
+const PILL = 6;
 const STAPLER = 7;
 
 const auth = { persistSession: false, autoRefreshToken: false };
@@ -175,6 +176,114 @@ describe("parallel requests", { concurrency: false }, () => {
     }
   });
 });
+
+const ESCAPES = [
+  { lockout: "hospital", item: FAKE_MC, price: 120 },
+  { lockout: "jail", item: PILL, price: 150 },
+];
+const soon = (ms = 300_000) => new Date(Date.now() + ms).toISOString();
+
+for (const { lockout, item, price } of ESCAPES) {
+  const field = `${lockout}_until`;
+
+  describe(`one-click escape from ${lockout}`, { concurrency: false }, () => {
+    test("20 parallel clicks charge once and release once", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const until = soon();
+        const player = await newPlayer({ cash: 1000, life: 10, [field]: until });
+        const start = await saved(player);
+        const results = await times(20, () => act(player, "escapeLockout", lockout, until));
+        const end = await saved(player);
+        assert.equal(end.profile.cash, 1000 - price);
+        assert.equal(end.profile[field], null);
+        assert.equal(end.profile.life, lockout === "hospital" ? 100 : 10);
+        assert.deepEqual(end.items, {}, "nothing is left in the inventory");
+        assertNothingLost(start, end, results);
+        const refused = results.filter((result) => !result.ok);
+        assert.equal(refused.length, 19);
+        for (const { message } of refused) assert.equal(message.key, "err.lockoutOver");
+      }
+    });
+
+    test("parallel clicks use one owned item and no cash", async () => {
+      const until = soon();
+      const player = await newPlayer({ cash: 1000, [field]: until });
+      await act(player, "buyItem", item);
+      await act(player, "buyItem", item);
+      const start = await saved(player);
+      const results = await times(10, () => act(player, "escapeLockout", lockout, until));
+      const end = await saved(player);
+      assert.equal(end.profile.cash, start.profile.cash);
+      assert.equal(end.profile[field], null);
+      assert.equal(end.items[item], 1);
+      assertNothingLost(start, end, results);
+    });
+
+    test("escaping, buying and using together never pays without a result", async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const until = soon();
+        const player = await newPlayer({ cash: 1000, [field]: until });
+        const start = await saved(player);
+        const results = await Promise.all([
+          act(player, "escapeLockout", lockout, until),
+          act(player, "buyItem", item),
+          act(player, "consumeItem", item),
+          act(player, "escapeLockout", lockout, until),
+        ]);
+        const end = await saved(player);
+        const [first, bought, used, second] = results;
+        assert.equal(bought.ok, true);
+        assert.equal([first, used, second].filter((result) => result.ok).length, 1);
+        assert.equal(end.profile[field], null);
+        // Two items' worth of cash at most: the one still held, and the one used.
+        const held = end.items[item] ?? 0;
+        assert.equal(1000 - end.profile.cash, price * (1 + held));
+        assertNothingLost(start, end, results);
+      }
+    });
+
+    test("a player who cannot pay keeps everything and stays locked", async () => {
+      const until = soon();
+      const player = await newPlayer({ cash: price - 1, [field]: until });
+      const start = await saved(player);
+      const results = await times(5, () => act(player, "escapeLockout", lockout, until));
+      for (const { message } of results) assert.equal(message.key, "err.cash");
+      assert.deepEqual(await saved(player), start);
+    });
+
+    test("a lockout that ran out costs nothing", async () => {
+      for (const owned of [0, 1]) {
+        const until = soon(-1000);
+        const player = await newPlayer({ cash: 1000, [field]: until });
+        if (owned) await act(player, "buyItem", item);
+        const start = await saved(player);
+        const result = await act(player, "escapeLockout", lockout, until);
+        assert.equal(result.message.key, "err.lockoutOver");
+        assert.deepEqual(await saved(player), start);
+      }
+    });
+
+    test("a late click does not pay for a newer lockout", async () => {
+      const player = await newPlayer({ cash: 1000, [field]: soon(400_000) });
+      const start = await saved(player);
+      const result = await act(player, "escapeLockout", lockout, soon(100_000));
+      assert.equal(result.message.key, "err.lockoutOver");
+      assert.deepEqual(await saved(player), start);
+    });
+
+    test("only an active lockout of the right kind is accepted", async () => {
+      const until = soon();
+      const player = await newPlayer({ cash: 1000, [field]: until });
+      const start = await saved(player);
+      const other = lockout === "hospital" ? "jail" : "hospital";
+      for (const args of [[other, until], ["nerve", until], [lockout], [], [null, null], [{}, {}]]) {
+        const result = await act(player, "escapeLockout", ...args);
+        assert.equal(result.ok, false);
+        assert.deepEqual(await saved(player), start);
+      }
+    });
+  });
+}
 
 describe("saving", () => {
   const commit = (client, player, changes = {}) =>
