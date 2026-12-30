@@ -129,6 +129,8 @@ Set the same env vars in the Vercel project:
 
 Add the Vercel URLs to the Supabase redirect allow list, as described under [Auth](#auth).
 
+`vercel.json` runs the functions in Dublin (`dub1`) because the Supabase project is in Ireland (`eu-west-1`). One action makes several database trips in a row, so if the database ever moves, move this region with it.
+
 Merging to `main` deploys to production, but the database is updated by hand. When a change touches `supabase/upgrade.sql`, run that file in the SQL editor **before** merging. The live code keeps working on the updated database, and the file is safe to run twice. If a column or function is missing, the game says the database needs an update and saves nothing.
 
 If dashboard buttons return `permission denied for table …`, run `supabase/upgrade.sql` in the SQL editor and confirm Vercel has the `service_role` key, not the anon key.
