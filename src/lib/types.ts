@@ -1,6 +1,7 @@
 import type { Message } from "@/i18n/message";
 
-export type ItemKind = "consumable" | "weapon" | "armor";
+/** A perk is used up like a consumable. A valuable is only good for selling. */
+export type ItemKind = "consumable" | "weapon" | "armor" | "perk" | "valuable";
 
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
 
@@ -35,7 +36,17 @@ export type Signature = {
   minions?: number;
 };
 
-/** `items.effects`. Chances and shares are from 0 to 1. */
+/** `items.effects` of a perk. */
+export type PerkEffects = {
+  /** Share of maximum Mental Health it gives back. */
+  life?: number;
+  /** Share of maximum Happy it gives. */
+  happy?: number;
+  /** How many of the daily drinks it counts as, when that is not one. */
+  drinks?: number;
+};
+
+/** `items.effects` of gear. Chances and shares are from 0 to 1. */
 export type GearEffects = {
   /** Chance that a hit does 1 damage. */
   jam?: number;
@@ -93,11 +104,11 @@ export type Item = {
   spd_bonus: number;
   dex_bonus: number;
   min_level: number;
-  /** Gear only: the boss that drops it, who has to be beaten to buy or wear it. */
+  /** The boss that drops it, who has to be beaten to buy or wear it. */
   floor: number | null;
   rarity: Rarity | null;
-  effects: GearEffects;
-  /** False for gear the shop does not sell. */
+  effects: GearEffects & PerkEffects;
+  /** False for what the shop does not sell. */
   sold: boolean;
   /** Old gear only: what it turns into once that piece's floor is beaten. */
   replaced_by: number | null;
@@ -182,10 +193,18 @@ export type InventoryRow = {
   quantity: number;
   /** How many of them a boss dropped. The rest were bought or given. */
   dropped: number;
+  /** How often the copy the player keeps was upgraded. */
+  upgrades: number;
 };
 
 /** One change to the inventory, saved with the action that caused it. */
-export type ItemChange = { id: number; delta: number; dropped?: boolean };
+export type ItemChange = {
+  id: number;
+  delta: number;
+  dropped?: boolean;
+  /** The copy it takes goes into the one that is left. */
+  upgraded?: boolean;
+};
 
 export type ActionLog = {
   id: number;
@@ -245,6 +264,7 @@ export type ActionEffects = {
   hospitalized?: boolean;
   freed?: boolean;
   equipped?: boolean;
+  upgraded?: boolean;
 };
 
 export type FighterSide = "player" | "boss";

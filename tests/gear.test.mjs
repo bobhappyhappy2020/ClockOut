@@ -21,10 +21,18 @@ const { DETENTION_MS } = await import("../src/lib/fight-rules.ts");
 const { gameDay } = await import("../src/lib/game-day.ts");
 const {
   DROP_RATES,
+  FLOOR_LOOT,
+  UPGRADE,
   afterFight,
   equippedBonuses,
   equippedEffects,
   floorToBeat,
+  gearStats,
+  lootSource,
+  salePrice,
+  spareCopies,
+  upgradePrice,
+  upgradeRefusal,
   winLoot,
   winsUntilSure,
 } = await import("../src/lib/gear.ts");
@@ -38,7 +46,7 @@ const wearing = (weapon, armor) => ({
 /** A fight between a player in this gear and a boss, with the dice of one seed. */
 function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dexterity], cash = 0) {
   const profile = wearing(weapon, armor);
-  const bonus = equippedBonuses(profile, ITEMS);
+  const bonus = equippedBonuses(profile, ITEMS, []);
   setSeed(seed);
   return resolveFight(
     {
@@ -309,10 +317,11 @@ describe("fight rules", () => {
 });
 
 describe("drops", () => {
-  const player = (changes) => ({ ...wearing(), boss_wins: {}, drop_misses: {}, ...changes });
+  const player = (changes) => ({ ...wearing(), cash: 0, boss_wins: {}, drop_misses: {}, ...changes });
   const never = () => 0.999999;
   const always = () => 0;
-  const dropped = ({ items }) => items.filter((change) => change.dropped).map(({ id }) => id);
+  const isPiece = ({ id }) => GEAR.some((item) => item.id === id);
+  const dropped = ({ items }) => items.filter((change) => change.dropped && isPiece(change)).map(({ id }) => id);
 
   test("the worst luck still drops each piece on exactly the promised win, every time", () => {
     for (const item of GEAR) {
@@ -386,6 +395,110 @@ describe("drops", () => {
       assert.deepEqual(winLoot(elsewhere, ITEMS, owned, 1, never).items, []);
       assert.equal(elsewhere[slot], old.id);
     }
+  });
+});
+
+describe("loot", () => {
+  const player = () => ({ ...wearing(), cash: 0, boss_wins: {}, drop_misses: {} });
+
+  test("every line is something the game has, and drops on its own floor only", () => {
+    assert.deepEqual(Object.keys(FLOOR_LOOT).map(Number), BOSSES.map(({ floor }) => floor));
+    for (const [floor, list] of Object.entries(FLOOR_LOOT)) {
+      for (const { item: slug, chance } of list) {
+        if (!slug) continue;
+        const item = bySlug(slug);
+        assert.ok(item, `${slug} is not in the catalog`);
+        assert.deepEqual(lootSource(item), { floor: Number(floor), chance });
+        if (item.floor !== null) assert.equal(item.floor, Number(floor), slug);
+      }
+    }
+    for (const item of ITEMS.filter(({ kind }) => ["perk", "valuable"].includes(kind))) {
+      assert.ok(lootSource(item), `${item.slug} never drops`);
+    }
+    assert.equal(lootSource(bySlug("hoodie")), undefined);
+  });
+
+  test("a lucky win gets every line, and an unlucky one gets none", () => {
+    for (const { floor } of BOSSES) {
+      const profile = player();
+      const { items, notes } = winLoot(profile, ITEMS, [], floor, () => 0);
+      const list = FLOOR_LOOT[floor];
+      for (const { item: slug } of list.filter(({ item }) => item)) {
+        assert.ok(items.some((change) => change.id === bySlug(slug).id && change.delta === 1 && change.dropped));
+      }
+      assert.equal(items.length, 2 + list.filter(({ item }) => item).length);
+      assert.equal(profile.cash, list.reduce((sum, { cash = 0 }) => sum + cash, 0));
+      assert.equal(notes.filter(({ key }) => key.startsWith("log.loot.")).length, list.length);
+      const poor = player();
+      assert.deepEqual(winLoot(poor, ITEMS, [], floor, () => 0.999999), { items: [], notes: [] });
+      assert.equal(poor.cash, 0);
+    }
+  });
+
+  test("each line comes as often as the boss card says", () => {
+    const wins = 40_000;
+    for (const { floor } of BOSSES) {
+      setSeed(floor);
+      const seen = {};
+      const profile = player();
+      for (let win = 0; win < wins; win += 1) {
+        for (const { key, params, refs } of winLoot(profile, ITEMS, [], floor, rollFloat).notes) {
+          if (!key.startsWith("log.loot.")) continue;
+          const name = params.loot ?? refs.item.split(".")[1];
+          seen[name] = (seen[name] ?? 0) + 1;
+        }
+      }
+      for (const { item, name = item, chance } of FLOOR_LOOT[floor]) {
+        assert.ok(Math.abs(seen[name] / wins - chance) < 0.01, `${name}: ${seen[name] / wins}`);
+      }
+    }
+  });
+});
+
+describe("spare copies", () => {
+  const stapler = bySlug("broken-stapler");
+  const copies = (quantity, upgrades = 0) => ({ quantity, upgrades });
+
+  test("the last copy of gear always stays, old gear has no spares, and valuables all sell", () => {
+    assert.deepEqual([0, 1, 2, 5].map((n) => spareCopies(stapler, n)), [0, 0, 1, 4]);
+    for (const old of ITEMS.filter((item) => item.replaced_by)) assert.equal(spareCopies(old, 5), 0);
+    assert.equal(spareCopies(bySlug("fake-watch"), 2), 2);
+    for (const slug of ["snacks", "painkillers"]) assert.equal(spareCopies(bySlug(slug), 9), 0);
+  });
+
+  test("prices follow the design", () => {
+    const prices = (slug) => [upgradePrice(bySlug(slug)), salePrice(bySlug(slug))];
+    assert.deepEqual(prices("cc-ceo"), [3000, 300]);
+    assert.deepEqual(prices("delete-database"), [50_000, 5000]);
+    assert.deepEqual(prices("labor-law"), [100_000, 10_000]);
+    assert.equal(salePrice(bySlug("fake-watch")), 400);
+    const everything = GEAR.reduce((sum, item) => sum + UPGRADE.max * upgradePrice(item), 0);
+    assert.ok(everything > 1_200_000 && everything < 1_300_000, `${everything}`);
+    // Selling can never pay for buying the piece again.
+    for (const item of GEAR) assert.ok(salePrice(item) < item.price / 10);
+  });
+
+  test("an upgrade needs a spare, the cash and a level that is left", () => {
+    const rich = { cash: upgradePrice(stapler) };
+    assert.equal(upgradeRefusal(rich, stapler, copies(2)), null);
+    assert.equal(upgradeRefusal(rich, stapler, copies(2, UPGRADE.max - 1)), null);
+    assert.equal(upgradeRefusal(rich, stapler, copies(2, UPGRADE.max)).key, "err.upgradeMax");
+    assert.equal(upgradeRefusal(rich, stapler, copies(1)).key, "err.upgradeSpare");
+    assert.equal(upgradeRefusal(rich, stapler, copies(0)).key, "err.notOwned");
+    assert.equal(upgradeRefusal({ cash: rich.cash - 1 }, stapler, copies(2)).key, "err.cash");
+    assert.equal(upgradeRefusal(rich, bySlug("snacks"), copies(9)).key, "err.notOwned");
+    const [old] = ITEMS.filter((item) => item.replaced_by);
+    assert.equal(upgradeRefusal({ cash: 1e6 }, old, copies(9)).key, "err.upgradeSpare");
+  });
+
+  test("each upgrade adds a tenth of every stat, only to the piece that has it", () => {
+    const [weapon, armor] = [bySlug("cc-ceo"), bySlug("anc-max")];
+    assert.deepEqual([0, 1, 2, 3].map((n) => gearStats(weapon, n).str), [45, 50, 54, 59]);
+    const row = { item_id: weapon.id, quantity: 1, upgrades: 3 };
+    const bonus = equippedBonuses(wearing(weapon, armor), ITEMS, [row]);
+    assert.deepEqual(bonus, { str: 59, def: armor.def_bonus, spd: armor.spd_bonus, dex: 20 });
+    assert.deepEqual(equippedBonuses(wearing(null, armor), ITEMS, [row]).str, 0);
+    for (const item of GEAR) assert.ok(gearStats(item, 1).str + gearStats(item, 1).def > item.str_bonus + item.def_bonus);
   });
 });
 

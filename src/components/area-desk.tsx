@@ -19,7 +19,7 @@ const HOUR_MS = 60 * 60 * 1000;
 export function AreaDesk({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
   const { profile } = game;
-  const bonus = equippedBonuses(profile, game.items);
+  const bonus = equippedBonuses(profile, game.items, game.inventory);
   const stats = [
     ["strength", profile.strength, bonus.str],
     ["defense", profile.defense, bonus.def],

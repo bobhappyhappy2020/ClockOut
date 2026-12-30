@@ -46,7 +46,7 @@ const NOW = Date.parse("2026-12-30T08:00:00.000Z");
 const at = (ms) => new Date(NOW + ms).toISOString();
 const UNTIL = at(60_000);
 
-const plain = { energy_delta: 0, happy_delta: 0, life_delta: 0, min_level: 1 };
+const plain = { energy_delta: 0, happy_delta: 0, life_delta: 0, effects: {}, min_level: 1 };
 const COFFEE = { ...plain, id: 1, slug: "iced-americano", clears_hospital: false, clears_jail: false };
 const FAKE_MC = {
   ...plain,

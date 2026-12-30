@@ -4,6 +4,7 @@ import { fightBoss } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
+import type { ReactNode } from "react";
 import { formatNumber } from "@/i18n/number";
 import { lockReason } from "@/lib/lock-reason";
 import { DropChance, RarityBadge } from "@/components/gear-details";
@@ -17,9 +18,10 @@ import {
   trainedPoints,
 } from "@/lib/bosses";
 import { fightCost } from "@/lib/costs";
+import { FLOOR_LOOT } from "@/lib/gear";
 import { describeSignature, percent } from "@/lib/fight-rules";
 import { formatMs } from "@/lib/format-ms";
-import type { Boss, GameSnapshot } from "@/lib/types";
+import type { Boss, GameSnapshot, Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 function SignatureNote({ boss }: { boss: Boss }) {
@@ -40,8 +42,23 @@ function SignatureNote({ boss }: { boss: Boss }) {
   );
 }
 
+function Drop({ sprite, name, children }: { sprite: string; name: string; children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3">
+      <span className="sprite-tile">
+        <PixelIcon name={hasSprite(sprite) ? sprite : "shop"} size={36} />
+      </span>
+      <span className="min-w-0">
+        <span className="mb-1 block font-semibold">{name}</span>
+        {children}
+      </span>
+    </li>
+  );
+}
+
 function Drops({ boss, game }: { boss: Boss; game: GameSnapshot }) {
   const { lang, t } = useLanguage();
+  const bySlug = (slug: string): Item | undefined => game.items.find((item) => item.slug === slug);
   return (
     <div>
       <h3 className="label mb-2">{t("boss.drops")}</h3>
@@ -50,19 +67,24 @@ function Drops({ boss, game }: { boss: Boss; game: GameSnapshot }) {
           const { rarity } = item;
           if (item.floor !== boss.floor || !rarity) return null;
           return (
-            <li key={item.id} className="flex items-center gap-3">
-              <span className="sprite-tile">
-                <PixelIcon name={hasSprite(item.slug) ? item.slug : "shop"} size={36} />
+            <Drop key={item.id} sprite={item.slug} name={itemName(lang, item)}>
+              <RarityBadge rarity={rarity} />{" "}
+              <span className="muted">
+                <DropChance item={{ ...item, rarity }} profile={game.profile} />
               </span>
-              <span className="min-w-0">
-                <span className="mb-1 block font-semibold">{itemName(lang, item)}</span>
-                <RarityBadge rarity={rarity} />{" "}
-                <span className="muted">
-                  <DropChance item={{ ...item, rarity }} profile={game.profile} />
-                </span>
-              </span>
-            </li>
+            </Drop>
           );
+        })}
+        {(FLOOR_LOOT[boss.floor] ?? []).map((loot) => {
+          const chance = <span className="muted">{t("loot.chance", { n: percent(loot.chance) })}</span>;
+          if ("cash" in loot) {
+            const name = t("loot.cash", { loot: t(loot.name), cash: loot.cash });
+            return <Drop key={loot.name} sprite="cash" name={name}>{chance}</Drop>;
+          }
+          const item = bySlug(loot.item);
+          return item ? (
+            <Drop key={loot.item} sprite={item.slug} name={itemName(lang, item)}>{chance}</Drop>
+          ) : null;
         })}
       </ul>
     </div>

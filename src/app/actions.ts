@@ -22,13 +22,16 @@ import {
   equippedBonuses,
   equippedEffects,
   floorToBeat,
+  salePrice,
+  spareCopies,
+  upgradePrice,
+  upgradeRefusal,
   winLoot,
 } from "@/lib/gear";
 import {
   type Player,
   blockedByStatus,
   commitAction,
-  inventoryQty,
   loadBosses,
   loadMutablePlayer,
   requireUser,
@@ -37,8 +40,10 @@ import {
   type Lockout,
   addMorale,
   applyItem,
+  copiesOf,
   escapeItem,
   isDrink,
+  isGear,
   isLockout,
   itemPrice,
   namedItem,
@@ -246,7 +251,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
     startBossWait(profile, boss, now);
     spendBar(profile, "energy", energyCost, now);
 
-    const bonus = equippedBonuses(profile, items);
+    const bonus = equippedBonuses(profile, items, inventory);
     const effects = equippedEffects(profile, items);
     const outcome = resolveFight(
       {
@@ -329,7 +334,7 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
     if (beat) return refuse("err.gearFloor", { floor: beat });
     const refused = purchaseRefusal(profile, item);
     if (refused) return { refused };
-    if (item.kind !== "consumable" && inventoryQty(inventory, item.id) > 0) {
+    if (isGear(item) && copiesOf(inventory, item.id).quantity > 0) {
       return refuse("err.owned");
     }
 
@@ -351,11 +356,15 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     const { profile, items, inventory, jailActive, hospitalActive, now } = player;
     const item = items.find((row) => row.id === itemId);
     if (!item) return refuse("err.itemMissing");
-    if (item.kind !== "consumable") return refuse("err.equipInstead");
-    if (inventoryQty(inventory, item.id) < 1) return refuse("err.notOwned");
+    if (isGear(item)) return refuse("err.equipInstead");
+    if (item.kind === "valuable") return refuse("err.sellInstead");
+    if (copiesOf(inventory, item.id).quantity < 1) return refuse("err.notOwned");
     if (item.clears_hospital && !hospitalActive) return refuse("err.mcOnly");
     if (item.clears_jail && !jailActive) return refuse("err.pillOnly");
-    const refused = isDrink(item) ? takeDrink(profile, now) : null;
+    // Healing does not end a lockout, so it would be wasted there.
+    const blocked = item.effects.life ? blockedByStatus(player) : null;
+    if (blocked) return { refused: blocked };
+    const refused = isDrink(item) ? takeDrink(profile, item, now) : null;
     if (refused) return { refused, over: true };
 
     const more = applyItem(profile, item);
@@ -375,7 +384,7 @@ export async function escapeLockout(lockout: Lockout, until: string): Promise<Ac
     const item = isLockout(lockout) ? escapeItem(items, lockout) : undefined;
     if (!item) return refuse("err.itemMissing");
 
-    const owned = inventoryQty(inventory, item.id);
+    const owned = copiesOf(inventory, item.id).quantity;
     const result = planEscape(profile, item, owned, lockout, until, Date.now());
     if ("refused" in result) return result;
     const { message, item: change } = result;
@@ -387,8 +396,8 @@ export async function equipItem(itemId: number): Promise<ActionResult> {
   return takeTurn("err.equip", ({ profile, items, inventory }) => {
     const item = items.find((row) => row.id === itemId);
     if (!item) return refuse("err.itemMissing");
-    if (item.kind === "consumable") return refuse("err.useInstead");
-    if (inventoryQty(inventory, item.id) < 1) return refuse("err.buyFirst");
+    if (!isGear(item)) return refuse("err.useInstead");
+    if (copiesOf(inventory, item.id).quantity < 1) return refuse("err.buyFirst");
     const beat = floorToBeat(profile, item);
     if (beat) return refuse("err.gearFloor", { floor: beat });
 
@@ -400,6 +409,55 @@ export async function equipItem(itemId: number): Promise<ActionResult> {
       success: true,
       message: { key: "log.gear.equip", ...namedItem(item) },
       effects: { equipped: true },
+    };
+  });
+}
+
+/** Puts a spare copy into the one the player keeps. */
+export async function upgradeGear(itemId: number): Promise<ActionResult> {
+  return takeTurn("err.upgrade", ({ profile, items, inventory }) => {
+    const item = items.find((row) => row.id === itemId);
+    if (!item) return refuse("err.itemMissing");
+    const copies = copiesOf(inventory, item.id);
+    const refused = upgradeRefusal(profile, item, copies);
+    if (refused) return { refused };
+
+    const price = upgradePrice(item);
+    profile.cash -= price;
+
+    const { params, refs } = namedItem(item);
+    return {
+      kind: "gear",
+      success: true,
+      message: {
+        key: "log.gear.upgrade",
+        params: { ...params, n: copies.upgrades + 1, price },
+        refs,
+      },
+      items: [{ id: item.id, delta: -1, upgraded: true }],
+      effects: { upgraded: true },
+    };
+  });
+}
+
+/** Sells one spare piece of gear, or one valuable. */
+export async function sellItem(itemId: number): Promise<ActionResult> {
+  return takeTurn("err.sell", ({ profile, items, inventory }) => {
+    const item = items.find((row) => row.id === itemId);
+    if (!item) return refuse("err.itemMissing");
+    const { quantity } = copiesOf(inventory, item.id);
+    if (quantity < 1) return refuse("err.notOwned");
+    if (spareCopies(item, quantity) < 1) return refuse("err.sellSpare");
+
+    const price = salePrice(item);
+    profile.cash += price;
+
+    const { params, refs } = namedItem(item);
+    return {
+      kind: "shop",
+      success: true,
+      message: { key: "log.shop.sell", params: { ...params, price }, refs },
+      items: [{ id: item.id, delta: -1 }],
     };
   });
 }

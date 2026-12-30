@@ -84,4 +84,4 @@ export function load(table, sql) {
 
 export const ITEMS = load("items", readSql("schema.sql"));
 export const BOSSES = load("bosses", readSql("schema.sql"));
-export const GEAR = ITEMS.filter((item) => item.floor !== null);
+export const GEAR = ITEMS.filter((item) => item.rarity !== null);

@@ -108,6 +108,10 @@ describe("schema.sql and upgrade.sql agree", () => {
     for (const [name, text] of installed) assert.equal(upgraded.get(name), text, name);
   });
 
+  test("upgrade.sql ends by saying that it worked", () => {
+    assert.match(upgrade, /\ncommit;\n(?:\n|--.*\n)*select 'Done\. [^;]*;\n$/);
+  });
+
   test("both let players read the same part of the catalog", () => {
     const policy = (sql, table) =>
       sql.match(new RegExp(`^create policy "${table} are readable".*?;$`, "ms"))[0].replace(/\s+/g, " ");
@@ -144,7 +148,7 @@ describe("everything in the catalog can be shown", () => {
 
   test("every effect and signature has words, with every number filled in", () => {
     const messages = [
-      ...GEAR.flatMap((item) => describeEffects(item.effects)),
+      ...ITEMS.flatMap((item) => describeEffects(item.effects)),
       ...BOSSES.map((boss) => describeSignature(boss.signature)),
     ];
     for (const message of messages) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
+import { ITEMS } from "./catalog.mjs";
 
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -15,7 +16,7 @@ registerHooks({
 const { XP_CURVE, applyLevelUps, levelFromXp, toCurrentCurve, xpForLevel, xpToNextLevel } =
   await import("../src/lib/regen.ts");
 const { bossReward, bossWaitMs, hasBeaten, recordWin, startBossWait } = await import("../src/lib/bosses.ts");
-const { DRINKS_PER_DAY, drinksLeft, itemPrice, takeDrink } = await import("../src/lib/items.ts");
+const { DRINKS_PER_DAY, applyItem, drinksLeft, itemPrice, takeDrink } = await import("../src/lib/items.ts");
 const { formatMs } = await import("../src/lib/format-ms.ts");
 
 const HOUR = 3_600_000;
@@ -78,7 +79,7 @@ describe("moving XP to the new curve", () => {
 });
 
 describe("drinks", () => {
-  const coffee = { price: 25, energy_delta: 25 };
+  const coffee = { price: 25, energy_delta: 25, effects: {} };
   const day = (text) => Date.parse(`${text}+08:00`);
 
   test("the price follows the level up to $500, and only for drinks", () => {
@@ -92,21 +93,46 @@ describe("drinks", () => {
     const late = day("2026-12-30T23:59:59.999");
     for (let left = DRINKS_PER_DAY; left > 0; left -= 1) {
       assert.equal(drinksLeft(profile, late), left);
-      assert.equal(takeDrink(profile, late), null);
+      assert.equal(takeDrink(profile, coffee, late), null);
     }
     const full = { ...profile };
-    assert.equal(takeDrink(profile, late).key, "err.drinks");
+    assert.equal(takeDrink(profile, coffee, late).key, "err.drinks");
     assert.deepEqual(profile, full);
     assert.equal(drinksLeft(profile, day("2026-12-31T00:00:00")), 5);
-    assert.equal(takeDrink(profile, day("2026-12-31T00:00:00")), null);
+    assert.equal(takeDrink(profile, coffee, day("2026-12-31T00:00:00")), null);
     assert.deepEqual(profile, { drinks_today: 1, drinks_day: "2026-12-31" });
+  });
+
+  test("Kopi Luwak takes two, and never the last one", () => {
+    const now = day("2026-12-31T09:00:00");
+    const kopi = ITEMS.find(({ slug }) => slug === "kopi-luwak");
+    const profile = { drinks_today: 2, drinks_day: "2026-12-31" };
+    assert.equal(takeDrink(profile, kopi, now), null);
+    assert.equal(drinksLeft(profile, now), 1);
+    const refused = takeDrink(profile, kopi, now);
+    assert.deepEqual([refused.key, refused.params.n, refused.params.left], ["err.drinksLeft", 2, 1]);
+    assert.equal(profile.drinks_today, 4);
+    assert.equal(takeDrink(profile, coffee, now), null);
+    assert.equal(takeDrink(profile, kopi, now).key, "err.drinks");
   });
 
   test("a server whose clock is just behind midnight does not hand out five more", () => {
     const profile = { drinks_today: 5, drinks_day: "2026-12-31" };
     assert.equal(drinksLeft(profile, day("2026-12-30T23:59:59")), 0);
-    assert.ok(takeDrink(profile, day("2026-12-30T23:59:59")));
+    assert.ok(takeDrink(profile, coffee, day("2026-12-30T23:59:59")));
   });
+});
+
+test("perks give back a share of the maximum, and the memo says how much really fit", () => {
+  const use = (slug, changes) => {
+    const profile = { energy: 0, energy_max: 100, happy: 10, happy_max: 181, life: 1, life_max: 105, ...changes };
+    const more = applyItem(profile, ITEMS.find((item) => item.slug === slug));
+    return [profile.happy, profile.life, ...more.map(({ key, params }) => `${key} ${params.n}`)];
+  };
+  assert.deepEqual(use("painkillers"), [10, 43, "log.item.life 42"]);
+  assert.deepEqual(use("painkillers", { life: 100 }), [10, 105, "log.item.life 5"]);
+  assert.deepEqual(use("bribery-hamper"), [181, 54, "log.shop.morale 171", "log.item.life 53"]);
+  assert.deepEqual(use("snacks"), [32, 1, "log.shop.morale 22"]);
 });
 
 describe("bosses", () => {
