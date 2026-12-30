@@ -32,9 +32,14 @@ export type Boss = {
   defense: number;
   speed: number;
   dexterity: number;
+  /** The first win pays these. Every later win pays the repeat ones. */
   cash_reward: number;
   xp_reward: number;
   job_title: string;
+  repeat_cash_reward: number;
+  repeat_xp_reward: number;
+  /** How long the boss is away after a fight, won or lost. */
+  wait_minutes: number;
 };
 
 export type Profile = {
@@ -69,6 +74,13 @@ export type Profile = {
   updated_at: string;
   /** Goes up on every change to the row. Saving needs the version that was loaded. */
   version: number;
+  /** Which XP curve `xp` is on. See `toCurrentCurve`. */
+  xp_curve: number;
+  /** When each boss can be fought again, by floor. */
+  boss_ready_at: Record<string, string>;
+  /** Drinks used on `drinks_day`. Read them with `drinksLeft`. */
+  drinks_today: number;
+  drinks_day: string | null;
 };
 
 export type InventoryRow = {

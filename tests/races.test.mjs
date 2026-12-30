@@ -20,6 +20,7 @@ for (const url of [APP, API]) {
 }
 
 const COFFEE = 1;
+const BUBBLE_TEA = 2;
 const DESK_GADGETS = 4;
 const FAKE_MC = 5;
 const PILL = 6;
@@ -40,6 +41,7 @@ function check({ data, error }) {
   return data;
 }
 
+/** `xp_curve: 1` makes a player from before the XP curve changed. */
 async function newPlayer(changes = {}) {
   count += 1;
   const credentials = { email: `race-${Date.now()}-${count}@example.com`, password: "password1" };
@@ -53,9 +55,7 @@ async function newPlayer(changes = {}) {
     chunks.length === 1
       ? `${name}=${value}`
       : chunks.map((chunk, index) => `${name}.${index}=${chunk}`).join("; ");
-  if (Object.keys(changes).length) {
-    check(await admin.from("profiles").update(changes).eq("id", user.id));
-  }
+  check(await admin.from("profiles").update({ xp_curve: 2, ...changes }).eq("id", user.id));
   return { id: user.id, client, cookie };
 }
 
@@ -94,7 +94,7 @@ const total = (results, field) =>
 /** What a player has after levelling up normally, with full Audacity. */
 const atLevel = (level) => ({
   level,
-  xp: (level - 1) * 80,
+  xp: 40 * level * (level - 1),
   nerve: 14 + level,
   nerve_max: 14 + level,
 });
@@ -173,12 +173,12 @@ describe("parallel requests", { concurrency: false }, () => {
 
   test("each fight returns the rounds that were saved, once", async () => {
     // Level 99 keeps level-ups from topping Mental Health back up.
-    const player = await newPlayer({ level: 99, strength: 20, defense: 14, floor_unlocked: 2 });
+    const player = await newPlayer({ level: 99, strength: 60, defense: 14, floor_unlocked: 3 });
     const start = await saved(player);
-    const results = await times(6, () => act(player, "fightBoss", 1));
+    const results = await times(6, (index) => act(player, "fightBoss", 1 + (index % 2)));
     const end = await saved(player);
     const fights = results.filter((result) => result.ok).map((result) => result.fight);
-    assert.ok(fights.length > 0);
+    assert.deepEqual(fights.map(({ floor }) => floor).sort(), [1, 2]);
     // Each fight starts from the Mental Health the one before it left behind.
     let life = start.profile.life;
     for (const fight of fights.sort((a, b) => b.playerHp - a.playerHp)) {
@@ -379,7 +379,7 @@ describe("bulk training", { concurrency: false }, () => {
     const trained = results.filter((result) => result.ok);
     const sum = (name) => trained.reduce((all, { message }) => all + message.params[name], 0);
     assert.equal(end.profile[stat] - start.profile[stat], sum("gain"));
-    assert.equal(start.profile.energy - end.profile.energy, sum("count") * 5);
+    assert.equal(start.profile.energy - end.profile.energy, sum("count") * 20);
     assert.equal(start.profile.happy - end.profile.happy, sum("happy"));
     const rows = check(
       await admin.from("action_logs").select("message").eq("user_id", player.id),
@@ -392,17 +392,17 @@ describe("bulk training", { concurrency: false }, () => {
     for (let round = 0; round < 5; round += 1) {
       const player = await newPlayer();
       const start = await saved(player);
-      const results = await times(20, () => act(player, "trainStat", "strength", 20));
+      const results = await times(20, () => act(player, "trainStat", "strength", 5));
       const end = await saved(player);
       assert.equal(end.profile.energy, 0);
-      assert.equal(end.profile.happy, start.profile.happy - 20);
+      assert.equal(end.profile.happy, start.profile.happy - 15);
       assert.equal(end.logs - start.logs, 1);
       await assertTrained(player, start, end, results, "strength");
       const refused = results.filter((result) => !result.ok);
       assert.equal(refused.length, 19);
       for (const { message } of refused) {
         assert.equal(message.key, "err.energy");
-        assert.deepEqual(message.params, { count: 20, need: 100, have: 0 });
+        assert.deepEqual(message.params, { count: 5, need: 100, have: 0 });
       }
     }
   });
@@ -411,7 +411,7 @@ describe("bulk training", { concurrency: false }, () => {
     for (let round = 0; round < 8; round += 1) {
       const player = await newPlayer({ happy: 30 });
       const start = await saved(player);
-      const counts = [20, 13, 9, 7, 4, 1];
+      const counts = [5, 4, 3, 2, 1, 1];
       const results = await times(6, (index) => act(player, "trainStat", "speed", counts[index]));
       const end = await saved(player);
       for (const [index, result] of results.entries()) {
@@ -426,19 +426,19 @@ describe("bulk training", { concurrency: false }, () => {
     const player = await newPlayer({ floor_unlocked: 2, life: 100 });
     await act(player, "trainStat", "defense", 1);
     const start = await saved(player);
-    const result = await act(player, "trainStat", "defense", 20);
+    const result = await act(player, "trainStat", "defense", 5);
     assert.equal(result.ok, false);
-    assert.deepEqual(result.message.params, { count: 20, need: 100, have: 95 });
+    assert.deepEqual(result.message.params, { count: 5, need: 100, have: 80 });
     assert.deepEqual(await saved(player), start);
   });
 
   test("Coffee that has refilled since the last save counts, and no more than that", async () => {
-    const set = { energy: 2, energy_updated_at: minutesAgo(17) };
+    const set = { energy: 32, energy_updated_at: minutesAgo(17) };
     const player = await newPlayer(set);
     const start = await saved(player);
-    // 2 saved + 8 refilled = 10.
+    // 32 saved + 8 refilled = 40.
     const refused = await act(player, "trainStat", "dexterity", 3);
-    assert.deepEqual(refused.message.params, { count: 3, need: 15, have: 10 });
+    assert.deepEqual(refused.message.params, { count: 3, need: 60, have: 40 });
     assert.deepEqual(await saved(player), start);
     assert.equal((await act(player, "trainStat", "dexterity", 2)).ok, true);
     assert.equal((await saved(player)).profile.energy, 0);
@@ -457,7 +457,7 @@ describe("bulk training", { concurrency: false }, () => {
       assert.equal(result.ok, false, JSON.stringify(args));
       assert.equal(result.message.key, "err.trainCount", JSON.stringify(args));
     }
-    for (const count of [21, 1000, 1e9, Number.MAX_SAFE_INTEGER]) {
+    for (const count of [6, 1000, 1e9, Number.MAX_SAFE_INTEGER]) {
       const result = await act(player, "trainStat", "strength", count);
       assert.equal(result.message.key, "err.energy", String(count));
     }
@@ -618,8 +618,8 @@ describe("levelling up", { concurrency: false }, () => {
     const strong = { strength: 400, defense: 400, speed: 400, dexterity: 400, floor_unlocked: 5 };
     const { start, result, end } = await win({ ...drained, ...strong }, "fightBoss", 5);
     assert.equal(end.profile.xp, 350);
-    assertFull(end.profile, 5);
-    assert.deepEqual(result.effects.levelUp, { level: 5, energy: 20, nerve: 4, happy: 8, life: 20 });
+    assertFull(end.profile, 3);
+    assert.deepEqual(result.effects.levelUp, { level: 3, energy: 10, nerve: 2, happy: 4, life: 10 });
     assertNothingLost(start, end, [result]);
   });
 
@@ -637,7 +637,7 @@ describe("levelling up", { concurrency: false }, () => {
       assertNothingLost(start, end, results);
       const ups = results.filter((result) => result.effects?.levelUp);
       assert.equal(ups.length, end.profile.level - 1);
-      assert.equal(end.profile.level, 1 + Math.floor(end.profile.xp / 80));
+      assert.equal(end.profile.level, end.profile.xp < 80 ? 1 : 2);
       assert.deepEqual(maxes(end.profile), maxAt(end.profile.level));
       const told = (await memos(player)).filter((memo) =>
         memo.more?.some((part) => part.key === "level.refill"),
@@ -651,7 +651,7 @@ describe("levelling up", { concurrency: false }, () => {
   test("any action pays out a level that is due, without ending a lockout", async () => {
     for (const field of ["hospital_until", "jail_until"]) {
       const until = soon();
-      const player = await newPlayer({ ...drained, xp: 160, [field]: until });
+      const player = await newPlayer({ ...drained, xp: 240, [field]: until });
       const result = await act(player, "takeBathroomBreak");
       const end = await saved(player);
       assertFull(end.profile, 3);
@@ -663,11 +663,155 @@ describe("levelling up", { concurrency: false }, () => {
   });
 });
 
+describe("limits", { concurrency: false }, () => {
+  const strong = { strength: 900, defense: 900, speed: 900, dexterity: 900, floor_unlocked: 5 };
+  const rested = { energy: 900, energy_max: 900 };
+  const inAnHour = 3_600_000;
+  const near = (time, ms) => Math.abs(Date.parse(time) - Date.now() - ms) < 10_000;
+  const only = (results, key) => {
+    const refused = results.filter((result) => !result.ok);
+    for (const { message } of refused) assert.equal(message.key, key);
+    return results.length - refused.length;
+  };
+
+  test("20 parallel fights meet a boss once", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ ...strong, ...rested, floor_unlocked: 1 });
+      const start = await saved(player);
+      const results = await times(20, () => act(player, "fightBoss", 1));
+      const end = await saved(player);
+      assert.equal(only(results, "err.bossWait"), 1);
+      assert.equal(end.profile.cash, start.profile.cash + 90);
+      assert.equal(end.profile.energy, 890);
+      assert.ok(near(end.profile.boss_ready_at[1], inAnHour));
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("every boss waits its own time, then pays the smaller reward", async () => {
+    const bosses = check(await admin.from("bosses").select("*").order("floor"));
+    assert.deepEqual(bosses.map((boss) => boss.wait_minutes), [60, 90, 120, 150, 180]);
+    const player = await newPlayer({ ...strong, ...rested, ...atLevel(60), floor_unlocked: 1 });
+    for (const boss of bosses) {
+      const first = await act(player, "fightBoss", boss.floor);
+      assert.equal(first.effects.cash, boss.cash_reward);
+      assert.equal(first.effects.xp, boss.xp_reward);
+      const { profile } = await saved(player);
+      assert.equal(profile.job_title, boss.job_title);
+      assert.ok(near(profile.boss_ready_at[boss.floor], boss.wait_minutes * 60_000));
+      assert.equal(Object.keys(profile.boss_ready_at).length, boss.floor);
+      assert.equal((await act(player, "fightBoss", boss.floor)).message.key, "err.bossWait");
+    }
+    const before = (await saved(player)).profile;
+    check(await admin.from("profiles").update({ boss_ready_at: { 5: soon(-1) } }).eq("id", player.id));
+    for (const boss of bosses.toReversed()) {
+      const again = await act(player, "fightBoss", boss.floor);
+      assert.equal(again.effects.cash, boss.repeat_cash_reward);
+      assert.equal(again.effects.xp, boss.repeat_xp_reward);
+    }
+    const { profile } = await saved(player);
+    assert.equal(profile.job_title, before.job_title);
+    assert.equal(profile.floor_unlocked, 5);
+  });
+
+  test("a loss starts the wait too, for that boss only", async () => {
+    const player = await newPlayer({ floor_unlocked: 5 });
+    assert.equal((await act(player, "fightBoss", 5)).success, false);
+    check(await admin.from("profiles").update({ hospital_until: null, life: 100 }).eq("id", player.id));
+    const start = await saved(player);
+    assert.equal((await act(player, "fightBoss", 5)).message.key, "err.bossWait");
+    assert.deepEqual(await saved(player), start);
+    assert.equal((await act(player, "fightBoss", 1)).ok, true);
+  });
+
+  test("Coffee and Bubble Tea share five drinks a day", async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const player = await newPlayer({ energy: 100, energy_max: 900 });
+      const rows = [COFFEE, BUBBLE_TEA].map((item_id) => ({ user_id: player.id, item_id, quantity: 9 }));
+      check(await admin.from("player_inventory").insert(rows));
+      const start = await saved(player);
+      const results = await times(18, (index) =>
+        act(player, "consumeItem", index % 2 ? COFFEE : BUBBLE_TEA),
+      );
+      const end = await saved(player);
+      // Some may give up after eight tries at the same moment. None may get a sixth drink.
+      const drunk = results.filter((result) => result.ok).length;
+      assert.equal(end.profile.drinks_today, drunk);
+      assert.equal(end.items[COFFEE] + end.items[BUBBLE_TEA], 18 - drunk);
+      assertNothingLost(start, end, results);
+      for (let left = drunk; left < 5; left += 1) await act(player, "consumeItem", COFFEE);
+      assert.equal((await act(player, "consumeItem", BUBBLE_TEA)).message.key, "err.drinks");
+      assert.equal((await saved(player)).profile.drinks_today, 5);
+
+      check(await admin.from("profiles").update({ drinks_day: "2026-01-01" }).eq("id", player.id));
+      assert.equal((await act(player, "consumeItem", BUBBLE_TEA)).ok, true);
+      assert.equal((await saved(player)).profile.drinks_today, 1);
+    }
+  });
+
+  test("a drink costs what the player's level says", async () => {
+    for (const [level, price] of [[1, 25], [10, 115], [80, 500]]) {
+      const player = await newPlayer({ ...atLevel(level), cash: price });
+      const bought = await act(player, "buyItem", COFFEE);
+      assert.equal(bought.message.params.price, price);
+      assert.equal((await saved(player)).profile.cash, 0);
+      const poor = await newPlayer({ ...atLevel(level), cash: price - 1 });
+      assert.equal((await act(poor, "buyItem", COFFEE)).message.key, "err.cash");
+    }
+  });
+
+  test("the bathroom is free once every four hours", async () => {
+    const player = await newPlayer({ happy: 0 });
+    const results = await times(20, () => act(player, "takeBathroomBreak"));
+    const { profile } = await saved(player);
+    assert.equal(only(results, "err.stall"), 1);
+    assert.equal(profile.happy, 20);
+    assert.ok(near(profile.bathroom_ready_at, 4 * inAnHour));
+  });
+});
+
+describe("players from before the XP curve changed", { concurrency: false }, () => {
+  test("parallel actions move their XP once", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await newPlayer({ xp_curve: 1, level: 13, xp: 1000, cash: 1000 });
+      const start = await saved(player);
+      const results = await times(6, () => act(player, "buyItem", DESK_GADGETS));
+      const end = await saved(player);
+      assert.ok(results.some((result) => result.ok));
+      for (const { effects } of results.filter((result) => result.ok)) {
+        assert.equal(effects.xp, undefined);
+        assert.equal(effects.levelUp, undefined);
+      }
+      assert.deepEqual([end.profile.xp, end.profile.level, end.profile.xp_curve], [6760, 13, 2]);
+      for (const field of ["energy_max", "nerve", "life", "strength", "floor_unlocked", "job_title"]) {
+        assert.equal(end.profile[field], start.profile[field], field);
+      }
+    }
+  });
+
+  test("a refused action and a page load move nothing, and the page shows the same progress", async () => {
+    const player = await newPlayer({ xp_curve: 1, level: 13, xp: 1000 });
+    const start = await saved(player);
+    assert.equal((await act(player, "fightBoss", 4)).ok, false);
+    const page = await (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
+    assert.match(page, /aria-valuetext="520\/1040 XP"/);
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("a total above the old column's limit is saved", async () => {
+    const player = await newPlayer({ xp_curve: 1, level: 9001, xp: 720_000 });
+    assert.equal((await act(player, "takeBathroomBreak")).ok, true);
+    const { profile } = await saved(player);
+    assert.equal(profile.xp, 3_240_360_000);
+    assert.equal(profile.level, 9001);
+  });
+});
+
 describe("saving", () => {
   const commit = (client, player, changes = {}) =>
     client.rpc("commit_action", {
       p_user: player.id,
-      p_version: 0,
+      p_version: 1,
       p_profile: { cash: 999999 },
       p_item: COFFEE,
       p_delta: 1,
@@ -704,8 +848,23 @@ describe("saving", () => {
   test("an out of date version saves nothing", async () => {
     const player = await newPlayer({ cash: 300 });
     const start = await saved(player);
-    assert.equal(check(await commit(admin, player)), false);
+    assert.equal(check(await commit(admin, player, { p_version: 0 })), false);
     assert.deepEqual(await saved(player), start);
+  });
+
+  test("a server from before the XP curve changed cannot save over a moved player", async () => {
+    for (const [xp_curve, allowed] of [[1, true], [2, false]]) {
+      const player = await newPlayer({ xp_curve, xp: 6760, level: 13 });
+      const start = await saved(player);
+      const changes = { p_version: start.profile.version, p_profile: { cash: 1, level: 85 } };
+      const { data, error } = await commit(admin, player, { ...changes, p_item: null, p_delta: null });
+      if (allowed) {
+        assert.equal(data, true);
+      } else {
+        assert.match(error.message, /Reload the page/);
+        assert.deepEqual(await saved(player), start);
+      }
+    }
   });
 
   test("loading the page never writes, and still shows regen", async () => {

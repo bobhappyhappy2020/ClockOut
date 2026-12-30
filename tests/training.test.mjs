@@ -15,6 +15,7 @@ registerHooks({
 const { isTrainStat, maxSessions, planTraining, readSessionCount } = await import(
   "../src/lib/training.ts"
 );
+const { TRAIN_COST, TRAIN_HAPPY } = await import("../src/lib/costs.ts");
 const { decodeMessage, encodeMessage, renderMessage } = await import("../src/i18n/message.ts");
 
 const NOW = Date.parse("2026-12-30T08:00:00.000Z");
@@ -46,20 +47,20 @@ function rolls(seed) {
   };
 }
 
-/** One click, as the game worked it out before sessions could be combined. */
+/** One session on its own. */
 function oneClick(profile, stat, now, roll) {
   const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
   const gain = Math.max(1, Math.round(1 + morale * 2 + roll()));
   if (profile.energy >= profile.energy_max) {
     profile.energy_updated_at = new Date(now).toISOString();
   }
-  profile.energy -= 5;
+  profile.energy -= TRAIN_COST;
   profile[stat] += gain;
-  profile.happy = Math.min(profile.happy_max, Math.max(0, profile.happy - 1));
+  profile.happy = Math.min(profile.happy_max, Math.max(0, profile.happy - TRAIN_HAPPY));
 }
 
 test("n sessions end exactly where n separate clicks do", () => {
-  for (const [energy, energy_max] of [[100, 100], [99, 100], [600, 600], [5, 100], [63, 145]]) {
+  for (const [energy, energy_max] of [[100, 100], [99, 100], [600, 600], [20, 100], [63, 145]]) {
     for (const [happy, happy_max] of [[100, 100], [76, 100], [26, 100], [3, 100], [0, 100], [51, 138], [0, 0]]) {
       for (const stat of ["strength", "defense", "speed", "dexterity"]) {
         for (let count = 1; count <= maxSessions(energy); count += 1) {
@@ -74,7 +75,7 @@ test("n sessions end exactly where n separate clicks do", () => {
           assert.deepEqual(result.message.params, {
             count,
             gain: apart[stat] - start[stat],
-            coffee: count * 5,
+            coffee: count * TRAIN_COST,
             happy: happy - apart.happy,
           });
           assert.deepEqual(result.effects.stat, { name: stat, gain: apart[stat] - start[stat] });
@@ -87,19 +88,19 @@ test("n sessions end exactly where n separate clicks do", () => {
 test("Happy dropping between sessions lowers later gains", () => {
   const profile = player({ happy: 77 });
   const result = planTraining(profile, "strength", 5, NOW, () => 0);
-  // 77, 76 and 75 round to 3 each; 74 and 73 round to 2.
-  assert.equal(result.message.params.gain, 13);
+  // 77 rounds to 3; 74, 71, 68 and 65 round to 2.
+  assert.equal(result.message.params.gain, 11);
 });
 
 test("Max is the most sessions Coffee can pay for", () => {
-  for (const [energy, most] of [[0, 0], [4, 0], [5, 1], [9, 1], [10, 2], [100, 20], [104, 20]]) {
+  for (const [energy, most] of [[0, 0], [19, 0], [20, 1], [39, 1], [40, 2], [100, 5], [119, 5]]) {
     assert.equal(maxSessions(energy), most);
     const profile = player({ energy, energy_max: 200 });
     if (most) {
       assert.ok(planTraining({ ...profile }, "speed", most, NOW, () => 1).message);
     }
     assert.deepEqual(planTraining(profile, "speed", most + 1, NOW, () => 1), {
-      refused: { key: "err.energy", params: { count: most + 1, need: (most + 1) * 5, have: energy } },
+      refused: { key: "err.energy", params: { count: most + 1, need: (most + 1) * TRAIN_COST, have: energy } },
       over: true,
     });
     assert.deepEqual(profile, player({ energy, energy_max: 200 }));
@@ -139,25 +140,25 @@ test("the number box reads whole numbers only", () => {
 
 describe("text", () => {
   test("one summary for every session, in one language at a time", () => {
-    const result = planTraining(player({ happy: 60 }), "strength", 12, NOW, rolls(4));
+    const result = planTraining(player({ happy: 60 }), "strength", 4, NOW, rolls(4));
     const { gain } = result.message.params;
     const memo = decodeMessage(encodeMessage(result.message));
     assert.equal(
       renderMessage("en", memo),
-      `Trained Desk Flip x12: +${gain}, Coffee -60, Happy -12.`,
+      `Trained Desk Flip x4: +${gain}, Coffee -80, Happy -12.`,
     );
-    assert.equal(renderMessage("zh", memo), `进修掀桌力 x12：+${gain}，精力 -60，快乐 -12。`);
+    assert.equal(renderMessage("zh", memo), `进修掀桌力 x4：+${gain}，精力 -80，快乐 -12。`);
   });
 
   test("a refusal says what was needed and that nothing was spent", () => {
-    const { refused } = planTraining(player({ energy: 42 }), "speed", 12, NOW, () => 0);
+    const { refused } = planTraining(player({ energy: 42 }), "speed", 3, NOW, () => 0);
     assert.equal(
       renderMessage("en", refused),
-      "Training x12 needs 60 Coffee and you have 42. Nothing was spent.",
+      "Training x3 needs 60 Coffee and you have 42. Nothing was spent.",
     );
     assert.equal(
       renderMessage("zh", refused),
-      "进修 x12 需要 60 点精力，你现在有 42 点。这次没有消耗精力。",
+      "进修 x3 需要 60 点精力，你现在有 42 点。这次没有消耗精力。",
     );
   });
 });

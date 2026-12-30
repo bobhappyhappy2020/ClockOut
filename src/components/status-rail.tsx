@@ -1,11 +1,11 @@
 "use client";
 
-import { formatMs } from "@/components/countdown";
 import { useLanguage } from "@/components/language-provider";
 import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import type { AreaId } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
+import { formatMs } from "@/lib/format-ms";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId }) {

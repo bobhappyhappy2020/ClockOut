@@ -13,13 +13,51 @@ export function namedItem(item: Item): Required<Pick<Message, "params" | "refs">
   return { params: { item: item.name }, refs: { item: `item.${item.slug}.name` } };
 }
 
+export const DRINKS_PER_DAY = 5;
+const DRINK_PRICE_STEP = 10;
+const DRINK_PRICE_MAX = 500;
+const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Anything that gives Coffee. All of them share one daily limit. */
+export function isDrink(item: Item): boolean {
+  return item.energy_delta > 0;
+}
+
+/** What the item costs at this level. Only drinks get dearer. */
+export function itemPrice(item: Item, level: number): number {
+  if (!isDrink(item)) return item.price;
+  const price = item.price + DRINK_PRICE_STEP * (level - 1);
+  return Math.max(item.price, Math.min(DRINK_PRICE_MAX, price));
+}
+
+/** The calendar day in Malaysia, where the limit resets at midnight. */
+function drinkDay(now: number): string {
+  return new Date(now + MALAYSIA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function drinksLeft(profile: Profile, now: number): number {
+  // A saved day after today means another server's clock is slightly ahead. It still counts.
+  const used = profile.drinks_day && profile.drinks_day >= drinkDay(now) ? profile.drinks_today : 0;
+  return Math.max(0, DRINKS_PER_DAY - used);
+}
+
+/** Takes one of today's drinks. Returns why not when there are none left. */
+export function takeDrink(profile: Profile, now: number): Message | null {
+  const left = drinksLeft(profile, now);
+  if (left < 1) return { key: "err.drinks", params: { n: DRINKS_PER_DAY } };
+  const today = drinkDay(now);
+  if (!profile.drinks_day || profile.drinks_day < today) profile.drinks_day = today;
+  profile.drinks_today = DRINKS_PER_DAY - left + 1;
+  return null;
+}
+
 /** Why the player cannot buy this item, or null when they can. */
 export function purchaseRefusal(profile: Profile, item: Item): Message | null {
   if (profile.level < item.min_level) {
     const { params, refs } = namedItem(item);
     return { key: "err.itemLevel", params: { ...params, level: item.min_level }, refs };
   }
-  return profile.cash < item.price ? { key: "err.cash" } : null;
+  return profile.cash < itemPrice(item, profile.level) ? { key: "err.cash" } : null;
 }
 
 /** Adds Morale up to the player's maximum. The memo reports what was really added. */

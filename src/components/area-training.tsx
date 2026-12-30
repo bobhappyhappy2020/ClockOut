@@ -8,12 +8,14 @@ import { lockReason } from "@/lib/lock-reason";
 import type { Tone } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
 import { equippedBonuses } from "@/lib/bonuses";
-import { TRAIN_COST } from "@/lib/costs";
+import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
 import { maxSessions, readSessionCount } from "@/lib/training";
 import type { TrainStat } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 const ONE = "1";
+/** Where the stat bar is full, a little above what the last boss takes. */
+const STAT_BAR_TOP = 300;
 
 function TrainCard({
   stat,
@@ -31,6 +33,7 @@ function TrainCard({
   const { t } = useLanguage();
   const [typed, setTyped] = useState(ONE);
   const costId = useId();
+  const happyId = useId();
   const { profile } = game;
   const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
   const most = maxSessions(profile.energy);
@@ -69,13 +72,19 @@ function TrainCard({
       <p className="card-blurb">{t(`stat.${stat}.blurb`)}</p>
       <div className="bar" data-tone={tone} aria-hidden="true">
         <div className="bar-track grow">
-          <div className="bar-fill" style={{ width: `${Math.min(100, value * 6)}%` }} />
+          <div className="bar-fill" style={{ width: `${Math.min(100, 100 * Math.sqrt(value / STAT_BAR_TOP))}%` }} />
         </div>
       </div>
       <div className="chips">
         <span className="chip chip-blue" id={costId}>
           <PixelIcon name="coffee" size={18} />
           {t("train.cost", { n: count === null ? "?" : count * TRAIN_COST })}
+        </span>
+        <span className="chip chip-pink" id={happyId}>
+          <PixelIcon name="morale" size={18} />
+          {t("train.happy", {
+            n: count === null ? "?" : Math.min(profile.happy, count * TRAIN_HAPPY),
+          })}
         </span>
         <span className="chip chip-yellow">
           <PixelIcon name="morale" size={18} />
@@ -97,7 +106,7 @@ function TrainCard({
               maxLength={5}
               value={typed}
               aria-invalid={count === null}
-              aria-describedby={costId}
+              aria-describedby={`${costId} ${happyId}`}
               onChange={(event) => setTyped(event.target.value)}
               onFocus={(event) => event.target.select()}
               onKeyDown={(event) => {

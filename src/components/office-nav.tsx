@@ -5,7 +5,7 @@ import { PixelBar } from "@/components/pixel-bar";
 import { PixelIcon } from "@/components/pixel-icons";
 import { SettingsButton } from "@/components/settings-modal";
 import { jobTitle } from "@/i18n/message";
-import { XP_PER_LEVEL, xpForLevel } from "@/lib/regen";
+import { xpForLevel, xpToNextLevel } from "@/lib/regen";
 import type { Profile } from "@/lib/types";
 
 export const AREAS = ["desk", "crimes", "train", "boss", "shop"] as const;
@@ -15,6 +15,7 @@ export type AreaId = (typeof AREAS)[number];
 export function PlayerBadge({ profile }: { profile: Profile }) {
   const { lang, t } = useLanguage();
   const into = profile.xp - xpForLevel(profile.level);
+  const needed = xpToNextLevel(profile.level);
   return (
     <section className="card player-badge">
       <div className="portrait">
@@ -27,8 +28,8 @@ export function PlayerBadge({ profile }: { profile: Profile }) {
           tone="blue"
           label={t("hud.level", { level: profile.level })}
           value={into}
-          max={XP_PER_LEVEL}
-          text={t("hud.xp", { xp: `${into}/${XP_PER_LEVEL}` })}
+          max={needed}
+          text={t("hud.xp", { xp: `${into}/${needed}` })}
         />
       </div>
     </section>
