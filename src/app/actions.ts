@@ -2,8 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { toErrorMessage } from "@/i18n/errors";
+import { encodeMessage, type Message, type MessageKey } from "@/i18n/message";
 import { resolveFight } from "@/lib/combat";
+import { TRAIN_COST, fightCost } from "@/lib/costs";
 import { getCrime } from "@/lib/crimes";
+import { profileEffects } from "@/lib/effects";
 import {
   addInventory,
   applyLevelUps,
@@ -18,22 +22,32 @@ import {
 import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, clamp } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
-import type { ActionResult, TrainStat } from "@/lib/types";
+import type { ActionResult, Boss, Item, TrainStat } from "@/lib/types";
 
-const TRAIN_COST = 5;
-const TRAIN_LABELS: Record<TrainStat, string> = {
-  strength: "Desk Flip (STR)",
-  defense: "Thick Skin (DEF)",
-  speed: "Alt-Tab Reflex (SPD)",
-  dexterity: "Excel Mastery (DEX)",
-};
+const TRAIN_STATS: readonly TrainStat[] = ["strength", "defense", "speed", "dexterity"];
 
-function fail(message: string): ActionResult {
-  return { ok: false, message };
+function fail(key: MessageKey, params?: Message["params"]): ActionResult {
+  return { ok: false, message: { key, params } };
 }
 
-function ok(message: string, fightLog?: string[]): ActionResult {
-  return { ok: true, message, fightLog };
+function crash(error: unknown, fallback: MessageKey): ActionResult {
+  return { ok: false, message: toErrorMessage(error, fallback) };
+}
+
+function named(name: string, ref: string, value: string): Pick<Message, "params" | "refs"> {
+  return { params: { [name]: value }, refs: { [name]: ref } };
+}
+
+function namedItem(item: Item) {
+  return named("item", `item.${item.slug}.name`, item.name);
+}
+
+function namedBoss(boss: Boss) {
+  return named("boss", `boss.${boss.floor}.name`, boss.name);
+}
+
+function levelUpNote(leveled: number, level: number): Message[] {
+  return leveled ? [{ key: "log.levelUp", params: { level } }] : [];
 }
 
 async function withPlayer() {
@@ -42,7 +56,7 @@ async function withPlayer() {
     throw new Error(auth.error ?? "Not signed in.");
   }
   const loaded = await loadMutablePlayer(auth.user.id);
-  return { userId: auth.user.id, ...loaded };
+  return { userId: auth.user.id, before: { ...loaded.profile }, ...loaded };
 }
 
 function refresh() {
@@ -58,13 +72,13 @@ export async function signOutAction() {
 export async function commitCrime(crimeId: string): Promise<ActionResult> {
   try {
     const crime = getCrime(crimeId);
-    if (!crime) return fail("Unknown office crime.");
+    if (!crime) return fail("err.unknownCrime");
 
-    const { userId, profile, jailActive, hospitalActive } = await withPlayer();
+    const { userId, before, profile, jailActive, hospitalActive } = await withPlayer();
     const blocked = blockedByStatus(jailActive, hospitalActive);
-    if (blocked) return fail(blocked);
+    if (blocked) return { ok: false, message: blocked };
     if (profile.nerve < crime.nerveCost) {
-      return fail("Not enough Audacity (摸鱼值).");
+      return fail("err.nerve");
     }
 
     const nowIso = new Date().toISOString();
@@ -84,43 +98,53 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       profile.xp += crime.xp;
       const leveled = applyLevelUps(profile);
       Object.assign(profile, leveled.profile);
-      const extra = leveled.leveled ? ` Level up! Now L${profile.level}.` : "";
-      const message = `${crime.name} succeeded (${chance}%). +$${cash}, +${crime.xp} XP.${extra}`;
+      const message: Message = {
+        key: "log.crime.success",
+        params: { chance, cash, xp: crime.xp },
+        refs: { crime: `crime.${crime.id}.name` },
+        more: levelUpNote(leveled.leveled, profile.level),
+      };
       await saveProfile(profile);
-      await writeLog(userId, "crime", message);
+      await writeLog(userId, "crime", encodeMessage(message));
       refresh();
-      return ok(message);
+      return { ok: true, success: true, message, effects: profileEffects(before, profile) };
     }
 
     profile.life = clamp(profile.life - crime.failLife, 0, profile.life_max);
-    let message = `${crime.name} failed (${chance}%). Mental Health -${crime.failLife}.`;
+    const more: Message[] = [];
+    const message: Message = {
+      key: "log.crime.fail",
+      params: { chance, life: crime.failLife },
+      refs: { crime: `crime.${crime.id}.name` },
+      more,
+    };
 
     if (profile.life <= 0) {
       profile.life = 0;
       profile.hospital_until = new Date(Date.now() + HOSPITAL_MS).toISOString();
-      message += " You burned out and were sent to the Burnout Ward.";
+      more.push({ key: "log.crime.burnout" });
     } else if (crime.jailChance > 0 && rollPercent() <= crime.jailChance) {
       profile.jail_until = new Date(Date.now() + crime.jailMs).toISOString();
-      message += " HR opened a PIP. Welcome to 小黑屋.";
+      more.push({ key: "log.crime.pip" });
     }
 
     await saveProfile(profile);
-    await writeLog(userId, "crime", message);
+    await writeLog(userId, "crime", encodeMessage(message));
     refresh();
-    return ok(message);
+    return { ok: true, success: false, message, effects: profileEffects(before, profile) };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Crime failed.");
+    return crash(error, "err.crime");
   }
 }
 
 export async function trainStat(stat: TrainStat): Promise<ActionResult> {
   try {
-    if (!TRAIN_LABELS[stat]) return fail("Unknown training.");
-    const { userId, profile, jailActive, hospitalActive } = await withPlayer();
+    if (!TRAIN_STATS.includes(stat)) return fail("err.unknownTraining");
+    const { userId, before, profile, jailActive, hospitalActive } = await withPlayer();
     const blocked = blockedByStatus(jailActive, hospitalActive);
-    if (blocked) return fail(blocked);
+    if (blocked) return { ok: false, message: blocked };
     if (profile.energy < TRAIN_COST) {
-      return fail("Not enough Coffee / Sanity.");
+      return fail("err.energy");
     }
 
     const morale = profile.happy_max > 0 ? profile.happy / profile.happy_max : 0;
@@ -131,29 +155,38 @@ export async function trainStat(stat: TrainStat): Promise<ActionResult> {
     profile[stat] += gain;
     profile.happy = clamp(profile.happy - 1, 0, profile.happy_max);
 
-    const message = `Trained ${TRAIN_LABELS[stat]}: +${gain} (Morale x${(1 + morale).toFixed(2)}).`;
+    const message: Message = {
+      key: "log.train",
+      params: { gain, morale: (1 + morale).toFixed(2) },
+      refs: { stat: `stat.${stat}` },
+    };
     await saveProfile(profile);
-    await writeLog(userId, "train", message);
+    await writeLog(userId, "train", encodeMessage(message));
     refresh();
-    return ok(message);
+    return {
+      ok: true,
+      success: true,
+      message,
+      effects: { ...profileEffects(before, profile), stat: { name: stat, gain } },
+    };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Training failed.");
+    return crash(error, "err.train");
   }
 }
 
 export async function fightBoss(floor: number): Promise<ActionResult> {
   try {
-    const { userId, admin, profile, items, jailActive, hospitalActive } =
+    const { userId, before, admin, profile, items, jailActive, hospitalActive } =
       await withPlayer();
     const blocked = blockedByStatus(jailActive, hospitalActive);
-    if (blocked) return fail(blocked);
+    if (blocked) return { ok: false, message: blocked };
 
-    const energyCost = 8 + floor * 2;
+    const energyCost = fightCost(floor);
     if (profile.energy < energyCost) {
-      return fail(`Need ${energyCost} Coffee / Sanity to start this fight.`);
+      return fail("err.fightEnergy", { n: energyCost });
     }
     if (floor > profile.floor_unlocked) {
-      return fail("That floor is still locked.");
+      return fail("err.floorLocked");
     }
 
     const { data: boss, error } = await admin
@@ -161,7 +194,7 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       .select("*")
       .eq("floor", floor)
       .maybeSingle();
-    if (error || !boss) return fail("Boss data is missing. Re-apply schema.sql.");
+    if (error || !boss) return fail("err.bossMissing");
 
     profile.energy -= energyCost;
     profile.energy_updated_at = new Date().toISOString();
@@ -179,6 +212,15 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       boss,
     );
 
+    const fight = {
+      floor,
+      won: outcome.won,
+      playerHp: profile.life,
+      playerHpMax: profile.life_max,
+      bossHpMax: boss.hp,
+      turns: outcome.turns,
+      log: outcome.log,
+    };
     profile.life = outcome.playerHp;
 
     if (outcome.won) {
@@ -191,40 +233,63 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       }
       const leveled = applyLevelUps(profile);
       Object.assign(profile, leveled.profile);
-      const extra = leveled.leveled ? ` Level up! Now L${profile.level}.` : "";
-      const unlock =
-        firstClear && floor < 5 ? ` Floor ${floor + 1} unlocked.` : "";
-      const message = `Beat ${boss.name}. +$${boss.cash_reward}, +${boss.xp_reward} XP.${unlock}${extra}`;
+      const unlock: Message[] =
+        firstClear && floor < 5
+          ? [{ key: "log.boss.unlock", params: { floor: floor + 1 } }]
+          : [];
+      const { params, refs } = namedBoss(boss);
+      const message: Message = {
+        key: "log.boss.win",
+        params: { ...params, cash: boss.cash_reward, xp: boss.xp_reward },
+        refs,
+        more: [...unlock, ...levelUpNote(leveled.leveled, profile.level)],
+      };
       await saveProfile(profile);
-      await writeLog(userId, "boss", message);
+      await writeLog(userId, "boss", encodeMessage(message));
       refresh();
-      return ok(message, outcome.log);
+      return {
+        ok: true,
+        success: true,
+        message,
+        effects: profileEffects(before, profile),
+        fight,
+      };
     }
 
     profile.life = 0;
     profile.hospital_until = new Date(Date.now() + HOSPITAL_MS).toISOString();
-    const message = `Lost to ${boss.name}. Sent to the Burnout Ward / Medical Leave.`;
+    const message: Message = { key: "log.boss.lose", ...namedBoss(boss) };
     await saveProfile(profile);
-    await writeLog(userId, "boss", message);
+    await writeLog(userId, "boss", encodeMessage(message));
     refresh();
-    return { ok: false, message, fightLog: outcome.log };
+    return {
+      ok: true,
+      success: false,
+      message,
+      effects: profileEffects(before, profile),
+      fight,
+    };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Fight failed.");
+    return crash(error, "err.boss");
   }
 }
 
 export async function buyItem(itemId: number): Promise<ActionResult> {
   try {
-    const { userId, profile, items, inventory } = await withPlayer();
+    const { userId, before, profile, items, inventory } = await withPlayer();
     const item = items.find((row) => row.id === itemId);
-    if (!item) return fail("Item not found.");
+    if (!item) return fail("err.itemMissing");
     if (profile.level < item.min_level) {
-      return fail(`Reach level ${item.min_level} to buy ${item.name}.`);
+      const { params, refs } = namedItem(item);
+      return {
+        ok: false,
+        message: { key: "err.itemLevel", params: { ...params, level: item.min_level }, refs },
+      };
     }
-    if (profile.cash < item.price) return fail("Not enough cash.");
+    if (profile.cash < item.price) return fail("err.cash");
 
     if (item.kind !== "consumable" && inventoryQty(inventory, item.id) > 0) {
-      return fail("You already own that gear.");
+      return fail("err.owned");
     }
 
     profile.cash -= item.price;
@@ -234,32 +299,39 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
       profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
     }
 
-    const extra =
-      item.slug === "desk-gadgets" ? ` Morale +${item.happy_delta}.` : "";
-    const message = `Bought ${item.name} (${item.name_zh}) for $${item.price}.${extra}`;
+    const { params, refs } = namedItem(item);
+    const message: Message = {
+      key: "log.shop.buy",
+      params: { ...params, price: item.price },
+      refs,
+      more:
+        item.slug === "desk-gadgets"
+          ? [{ key: "log.shop.morale", params: { n: item.happy_delta } }]
+          : [],
+    };
     await saveProfile(profile);
-    await writeLog(userId, "shop", message);
+    await writeLog(userId, "shop", encodeMessage(message));
     refresh();
-    return ok(message);
+    return { ok: true, success: true, message, effects: profileEffects(before, profile) };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Purchase failed.");
+    return crash(error, "err.buy");
   }
 }
 
 export async function consumeItem(itemId: number): Promise<ActionResult> {
   try {
-    const { userId, profile, items, inventory, hospitalActive, jailActive } =
+    const { userId, before, profile, items, inventory, hospitalActive, jailActive } =
       await withPlayer();
     const item = items.find((row) => row.id === itemId);
-    if (!item) return fail("Item not found.");
-    if (item.kind !== "consumable") return fail("Equip gear instead of using it.");
-    if (inventoryQty(inventory, item.id) < 1) return fail("You do not have that item.");
+    if (!item) return fail("err.itemMissing");
+    if (item.kind !== "consumable") return fail("err.equipInstead");
+    if (inventoryQty(inventory, item.id) < 1) return fail("err.notOwned");
 
     if (item.clears_hospital && !hospitalActive) {
-      return fail("Fake MC only helps while you are in the Burnout Ward.");
+      return fail("err.mcOnly");
     }
     if (item.clears_jail && !jailActive) {
-      return fail("Efficient Pill only helps during HR Detention / PIP.");
+      return fail("err.pillOnly");
     }
 
     await addInventory(userId, item.id, -1);
@@ -279,13 +351,13 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
       profile.energy_updated_at = new Date().toISOString();
     }
 
-    const message = `Used ${item.name} (${item.name_zh}).`;
+    const message: Message = { key: "log.item.use", ...namedItem(item) };
     await saveProfile(profile);
-    await writeLog(userId, "item", message);
+    await writeLog(userId, "item", encodeMessage(message));
     refresh();
-    return ok(message);
+    return { ok: true, success: true, message, effects: profileEffects(before, profile) };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Could not use item.");
+    return crash(error, "err.use");
   }
 }
 
@@ -293,39 +365,39 @@ export async function equipItem(itemId: number): Promise<ActionResult> {
   try {
     const { userId, profile, items, inventory } = await withPlayer();
     const item = items.find((row) => row.id === itemId);
-    if (!item) return fail("Item not found.");
-    if (item.kind === "consumable") return fail("Consumables are used, not equipped.");
-    if (inventoryQty(inventory, item.id) < 1) return fail("Buy it first.");
+    if (!item) return fail("err.itemMissing");
+    if (item.kind === "consumable") return fail("err.useInstead");
+    if (inventoryQty(inventory, item.id) < 1) return fail("err.buyFirst");
 
     if (item.kind === "weapon") profile.equipped_weapon_id = item.id;
     if (item.kind === "armor") profile.equipped_armor_id = item.id;
 
-    const message = `Equipped ${item.name} (${item.name_zh}).`;
+    const message: Message = { key: "log.gear.equip", ...namedItem(item) };
     await saveProfile(profile);
-    await writeLog(userId, "gear", message);
+    await writeLog(userId, "gear", encodeMessage(message));
     refresh();
-    return ok(message);
+    return { ok: true, success: true, message, effects: { equipped: true } };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Could not equip.");
+    return crash(error, "err.equip");
   }
 }
 
 export async function takeBathroomBreak(): Promise<ActionResult> {
   try {
-    const { userId, profile } = await withPlayer();
+    const { userId, before, profile } = await withPlayer();
     const now = Date.now();
     if (profile.bathroom_ready_at && Date.parse(profile.bathroom_ready_at) > now) {
-      return fail("The stall is occupied. Wait a moment.");
+      return fail("err.stall");
     }
 
     profile.happy = clamp(profile.happy + 20, 0, profile.happy_max);
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();
-    const message = "Long bathroom break. Scrolled in peace. Morale +20.";
+    const message: Message = { key: "log.break" };
     await saveProfile(profile);
-    await writeLog(userId, "break", message);
+    await writeLog(userId, "break", encodeMessage(message));
     refresh();
-    return ok(message);
+    return { ok: true, success: true, message, effects: profileEffects(before, profile) };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Break failed.");
+    return crash(error, "err.break");
   }
 }

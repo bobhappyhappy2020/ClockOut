@@ -1,23 +1,39 @@
+"use client";
+
+import { useLanguage } from "@/components/language-provider";
+import { PixelIcon } from "@/components/pixel-icons";
+import { SettingsButton } from "@/components/settings-modal";
+import { toErrorMessage } from "@/i18n/errors";
+
 export function SetupNotice({ detail }: { detail?: string }) {
+  const { t, render } = useLanguage();
+  const message = detail ? toErrorMessage(detail) : null;
   return (
-    <div className="game-shell items-center justify-center p-4">
-      <section className="setup-window max-w-xl border-[3px] border-[#021820]">
-        <header className="chrome-bar px-3 py-2">CLOCK OUT — Setup</header>
-        <div className="setup-body space-y-3">
-          <p className="font-bold">Supabase is not configured yet.</p>
-          <p>
-            Copy <code>.env.example</code> to <code>.env.local</code> and fill in
-            your project URL, anon key, site URL, and the server-only service
-            role key. Then apply <code>supabase/schema.sql</code> in the SQL
-            editor.
+    <main className="gate">
+      <section className="card gate-card">
+        <header className="flex items-center gap-3">
+          <PixelIcon name="padlock" size={36} />
+          <p className="brand grow">CLOCK OUT</p>
+          <SettingsButton />
+        </header>
+        <h1 className="heading mt-5 text-xl">
+          {t(message ? "setup.loadFailed" : "setup.unconfigured")}
+        </h1>
+        {message ? (
+          <p className="feedback mt-4" data-outcome="error">
+            {render(message)}
+            {message.params?.detail ? <code lang="en">{message.params.detail}</code> : null}
           </p>
-          {detail ? <p className="px-inset p-2">{detail}</p> : null}
-          <p>
-            The game will not invent credentials. Until those values exist, this
-            notice is shown instead of crashing.
-          </p>
-        </div>
+        ) : (
+          <>
+            <ol className="setup-steps">
+              <li>{t("setup.steps.env")}</li>
+              <li>{t("setup.steps.sql")}</li>
+            </ol>
+            <p className="muted">{t("setup.note")}</p>
+          </>
+        )}
       </section>
-    </div>
+    </main>
   );
 }

@@ -4,9 +4,6 @@ export const CRIMES: CrimeDef[] = [
   {
     id: "fake-busy",
     tier: 1,
-    name: "Pretend Busy",
-    nameZh: "假装很忙",
-    blurb: "Open fifty tabs and nod at nobody. Low risk, pocket change.",
     nerveCost: 2,
     successChance: 88,
     cashMin: 12,
@@ -19,9 +16,6 @@ export const CRIMES: CrimeDef[] = [
   {
     id: "fake-sick-leave",
     tier: 2,
-    name: "Fake Sick Leave",
-    nameZh: "装病请假",
-    blurb: "A cough emoji and a vague fever. HR might actually check.",
     nerveCost: 3,
     successChance: 70,
     cashMin: 30,
@@ -34,9 +28,6 @@ export const CRIMES: CrimeDef[] = [
   {
     id: "forward-confidential",
     tier: 3,
-    name: "Forward Confidential Mail",
-    nameZh: "转发机密邮件",
-    blurb: "That deck was marked INTERNAL. You forwarded it anyway.",
     nerveCost: 5,
     successChance: 52,
     cashMin: 70,
@@ -49,9 +40,6 @@ export const CRIMES: CrimeDef[] = [
   {
     id: "reply-all-roast",
     tier: 4,
-    name: "Reply-All Roast",
-    nameZh: "回复全部开喷",
-    blurb: "You hit Reply All on the CEO's all-hands thread. Career optional.",
     nerveCost: 8,
     successChance: 34,
     cashMin: 140,
