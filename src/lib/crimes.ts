@@ -87,7 +87,7 @@ export const CRIMES = [
   {
     id: "fake-lunch",
     tier: "mid",
-    minLevel: 7,
+    minLevel: 6,
     nerveCost: 6,
     successChance: 56,
     cashMin: 82,
@@ -100,7 +100,7 @@ export const CRIMES = [
   {
     id: "shift-blame",
     tier: "high",
-    minLevel: 9,
+    minLevel: 8,
     nerveCost: 8,
     successChance: 48,
     cashMin: 122,
@@ -113,7 +113,7 @@ export const CRIMES = [
   {
     id: "leak-salaries",
     tier: "high",
-    minLevel: 12,
+    minLevel: 10,
     nerveCost: 10,
     successChance: 40,
     cashMin: 170,
@@ -126,7 +126,7 @@ export const CRIMES = [
   {
     id: "drop-production",
     tier: "high",
-    minLevel: 15,
+    minLevel: 12,
     nerveCost: 12,
     successChance: 32,
     cashMin: 220,

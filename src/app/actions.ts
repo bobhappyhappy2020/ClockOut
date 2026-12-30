@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
+import { bossReward, bossWaitMs, isCleared, startBossWait } from "@/lib/bosses";
 import { resolveFight } from "@/lib/combat";
 import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
 import { profileEffects } from "@/lib/effects";
+import { formatMs } from "@/lib/format-ms";
 import {
   type Player,
-  applyLevelUps,
   blockedByStatus,
   commitAction,
   equippedBonuses,
@@ -24,12 +25,15 @@ import {
   addMorale,
   applyItem,
   escapeItem,
+  isDrink,
   isLockout,
+  itemPrice,
   namedItem,
   planEscape,
   purchaseRefusal,
+  takeDrink,
 } from "@/lib/items";
-import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, spendBar } from "@/lib/regen";
+import { BATHROOM_COOLDOWN_MS, HOSPITAL_MS, applyLevelUps, spendBar } from "@/lib/regen";
 import { rollPercent, rollRange } from "@/lib/rng";
 import { createClient } from "@/lib/supabase/server";
 import { isTrainStat, planTraining } from "@/lib/training";
@@ -68,7 +72,8 @@ function refuse(
  * Runs one action from start to finish: load the player, let `play` change the
  * profile in memory, then save everything at once. If another request saved
  * first, the unsaved result is thrown away and the action starts again from the
- * fresh row, so `play` must not write anything itself.
+ * fresh row, so `play` must not write anything itself. It only adds the XP:
+ * levels are worked out here.
  */
 async function takeTurn(
   fallback: MessageKey,
@@ -90,7 +95,8 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, message, success, item, effects, fight } = turn;
+      const { kind, success, item, effects, fight } = turn;
+      const message = withLevelUp(turn.message, player.profile);
       if (await commitAction(player.profile, kind, message, item)) {
         revalidatePath("/");
         return {
@@ -116,8 +122,14 @@ function namedBoss(boss: Boss) {
   return named("boss", `boss.${boss.floor}.name`, boss.name);
 }
 
-function levelUpNote(leveled: number, level: number): Message[] {
-  return leveled ? [{ key: "log.levelUp", params: { level } }] : [];
+/** Applies any level-up, after everything the action itself did, and adds it to the memo. */
+function withLevelUp(message: Message, profile: Player["profile"]): Message {
+  if (!applyLevelUps(profile)) return message;
+  const note: Message[] = [
+    { key: "log.levelUp", params: { level: profile.level } },
+    { key: "level.refill" },
+  ];
+  return { ...message, more: [...(message.more ?? []), ...note] };
 }
 
 export async function signOutAction() {
@@ -148,17 +160,12 @@ export async function commitCrime(crimeId: string): Promise<ActionResult> {
       const cash = rollRange(crime.cashMin, crime.cashMax);
       profile.cash += cash;
       profile.xp += crime.xp;
-      const leveled = applyLevelUps(profile);
-      Object.assign(profile, leveled.profile);
       return {
         kind: "crime",
         success: true,
         message: {
           key: `crime.${crime.id}.success`,
-          more: [
-            { key: "log.crime.gain", params: { cash, xp: crime.xp } },
-            ...levelUpNote(leveled.leveled, profile.level),
-          ],
+          more: [{ key: "log.crime.gain", params: { cash, xp: crime.xp } }],
         },
       };
     }
@@ -208,7 +215,13 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
 
     const boss = await loadBoss(floor);
     if (!boss) return refuse("err.bossMissing");
+    const wait = bossWaitMs(profile, floor, now);
+    if (wait) {
+      const { params, refs } = namedBoss(boss);
+      return { ...refuse("err.bossWait", { ...params, time: formatMs(wait) }, refs), over: true };
+    }
 
+    startBossWait(profile, boss, now);
     spendBar(profile, "energy", energyCost, now);
 
     const bonus = equippedBonuses(profile, items);
@@ -245,15 +258,14 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       };
     }
 
-    profile.cash += boss.cash_reward;
-    profile.xp += boss.xp_reward;
-    const firstClear = floor === profile.floor_unlocked;
+    const { cash, xp } = bossReward(profile, boss);
+    profile.cash += cash;
+    profile.xp += xp;
+    const firstClear = !isCleared(profile, boss);
     if (firstClear) {
       profile.job_title = boss.job_title;
       if (floor < 5) profile.floor_unlocked = floor + 1;
     }
-    const leveled = applyLevelUps(profile);
-    Object.assign(profile, leveled.profile);
     const unlock: Message[] =
       firstClear && floor < 5 ? [{ key: "log.boss.unlock", params: { floor: floor + 1 } }] : [];
     const { params, refs } = namedBoss(boss);
@@ -262,9 +274,9 @@ export async function fightBoss(floor: number): Promise<ActionResult> {
       success: true,
       message: {
         key: "log.boss.win",
-        params: { ...params, cash: boss.cash_reward, xp: boss.xp_reward },
+        params: { ...params, cash, xp },
         refs,
-        more: [...unlock, ...levelUpNote(leveled.leveled, profile.level)],
+        more: unlock,
       },
       fight,
     };
@@ -281,26 +293,30 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
       return refuse("err.owned");
     }
 
-    profile.cash -= item.price;
+    const price = itemPrice(item, profile.level);
+    profile.cash -= price;
 
     const { params, refs } = namedItem(item);
     return {
       kind: "shop",
       success: true,
-      message: { key: "log.shop.buy", params: { ...params, price: item.price }, refs },
+      message: { key: "log.shop.buy", params: { ...params, price }, refs },
       item: { id: item.id, delta: 1 },
     };
   });
 }
 
 export async function consumeItem(itemId: number): Promise<ActionResult> {
-  return takeTurn("err.use", ({ profile, items, inventory, jailActive, hospitalActive }) => {
+  return takeTurn("err.use", (player) => {
+    const { profile, items, inventory, jailActive, hospitalActive, now } = player;
     const item = items.find((row) => row.id === itemId);
     if (!item) return refuse("err.itemMissing");
     if (item.kind !== "consumable") return refuse("err.equipInstead");
     if (inventoryQty(inventory, item.id) < 1) return refuse("err.notOwned");
     if (item.clears_hospital && !hospitalActive) return refuse("err.mcOnly");
     if (item.clears_jail && !jailActive) return refuse("err.pillOnly");
+    const refused = isDrink(item) ? takeDrink(profile, now) : null;
+    if (refused) return { refused, over: true };
 
     const more = applyItem(profile, item);
 
@@ -347,9 +363,8 @@ export async function equipItem(itemId: number): Promise<ActionResult> {
 
 export async function takeBathroomBreak(): Promise<ActionResult> {
   return takeTurn("err.break", ({ profile, now }) => {
-    if (profile.bathroom_ready_at && Date.parse(profile.bathroom_ready_at) > now) {
-      return refuse("err.stall");
-    }
+    const wait = Date.parse(profile.bathroom_ready_at ?? "") - now;
+    if (wait > 0) return { ...refuse("err.stall", { time: formatMs(wait) }), over: true };
 
     const gained = addMorale(profile, 20);
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();

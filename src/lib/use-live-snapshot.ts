@@ -5,6 +5,8 @@ import { ENERGY_REGEN_MS, LIFE_REGEN_MS, NERVE_REGEN_MS, applyRegen } from "@/li
 import type { GameSnapshot } from "@/lib/types";
 
 export type LiveSnapshot = GameSnapshot & {
+  /** The server's time, still running. */
+  now: number;
   /** Time until the next point, or 0 when the bar is full. */
   nextEnergyMs: number;
   nextNerveMs: number;
@@ -44,6 +46,7 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
       applyRegen(snapshot.profile, now);
     return {
       ...snapshot,
+      now,
       profile,
       jailActive,
       hospitalActive,

@@ -75,9 +75,22 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 | Coffee / Sanity | +1 every 2 minutes | |
 | Audacity | +1 every 5 minutes | |
 | Mental Health | +1 every 6 minutes | Paused in the Burnout Ward. Slower than High Level crimes drain it, so burnout still matters. |
-| Happy | Snacks and bathroom games only | |
+| Happy | Snacks and bathroom games only | The bathroom is free once every 4 hours. |
 
 The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
+
+Gaining a level raises all four maximums and fills all four bars. `takeTurn` does this after the action's own costs, for every action, so an action only has to add the XP. It never ends the Burnout Ward or HR Detention.
+
+Level L needs 80 x L XP to finish. A full Audacity bar never pays for that, even when every roll wins, so one refill cannot lead straight to the next. `tests/crimes.test.mjs` checks it for every action, so it will fail if a new one pays too much XP.
+
+Players from before this curve have `profiles.xp_curve = 1`. `toCurrentCurve` in `src/lib/regen.ts` moves them to it, at the same level and progress, when they are loaded. Their next action saves the new total and `xp_curve = 2` together, so it happens once. `commit_action` refuses a save from an older server for a player who has moved.
+
+## Limits
+
+All of them are checked on the server and saved by the action that uses them up, so parallel requests cannot get past them.
+
+- **Bosses:** after a fight, won or lost, that boss is away for `bosses.wait_minutes`. The first win pays `cash_reward` and `xp_reward`; later wins pay the `repeat_` ones. All of it is data, in `schema.sql`.
+- **Drinks:** anything with `energy_delta` counts towards 5 a day, from 12:00 AM Malaysia time. The price goes up $10 a level, to $500. The rules are in `src/lib/items.ts`.
 
 ## Slack Off
 
@@ -85,7 +98,7 @@ The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers
 
 ## Training
 
-One press of Train runs as many sessions as the player typed, in one action and one save. `src/lib/training.ts` works out each session in order from the Happy the one before it left, so the result is the same as pressing Train that many times. The server refuses a count that is not a whole number of at least 1, or that current Coffee cannot pay for. It never runs fewer sessions than asked.
+One press of Train runs as many sessions as the player typed, in one action and one save. `src/lib/training.ts` works out each session in order from the Happy the one before it left, so the result is the same as pressing Train that many times. The server refuses a count that is not a whole number of at least 1, or that current Coffee cannot pay for. It never runs fewer sessions than asked. Each session takes 20 Coffee and 3 Happy (`src/lib/costs.ts`); an empty Happy bar does not stop training, it only makes the gains small.
 
 ## Languages
 
@@ -123,7 +136,7 @@ npm test
 
 `npm test` needs Node 22.18 or later. CI runs lint, typecheck, tests and the build on every pull request.
 
-`npm run test:races` fires parallel requests at the real Server Actions, and checks that locked Slack Off actions and impossible training counts are refused. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+`npm run test:races` fires parallel requests at the real Server Actions, and checks that boss waits, the drink limit, locked Slack Off actions and impossible training counts hold. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
 
 ```bash
 npx supabase@3.8.0 start --workdir tests

@@ -2,13 +2,13 @@
 
 import { takeBathroomBreak } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
-import { formatMs } from "@/components/countdown";
 import { useLanguage } from "@/components/language-provider";
 import { Loadout } from "@/components/loadout";
 import { MemoList } from "@/components/memo-list";
 import { PlayerBadge } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
 import { equippedBonuses } from "@/lib/bonuses";
+import { formatMs } from "@/lib/format-ms";
 import { BATHROOM_COOLDOWN_MS } from "@/lib/regen";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 

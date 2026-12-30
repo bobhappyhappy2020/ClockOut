@@ -20,10 +20,27 @@ grant usage, select on all sequences in schema public to service_role;
 -- 2. New columns. Existing players keep everything they have.
 --    life_updated_at: when Mental Health last refilled.
 --    version: goes up on every change to the row.
+--    xp_curve: which XP curve the total is on. The game moves each player to the
+--      new one, at the same level and progress, the next time they do something.
+--      Nothing here touches XP, so running this file again cannot either.
+--    boss_ready_at: when each boss can be fought again.
+--    drinks_today, drinks_day: the daily limit on Coffee and Bubble Tea.
 
 alter table public.profiles
   add column if not exists life_updated_at timestamptz not null default now(),
-  add column if not exists version bigint not null default 0;
+  add column if not exists version bigint not null default 0,
+  add column if not exists xp_curve smallint not null default 1,
+  add column if not exists boss_ready_at jsonb not null default '{}',
+  add column if not exists drinks_today integer not null default 0,
+  add column if not exists drinks_day date;
+
+-- Levels now cost more XP each, so totals can outgrow an integer.
+alter table public.profiles alter column xp type bigint;
+
+alter table public.bosses
+  add column if not exists repeat_cash_reward integer not null default 0,
+  add column if not exists repeat_xp_reward integer not null default 0,
+  add column if not exists wait_minutes integer not null default 0;
 
 -- 3. Saving.
 
@@ -75,6 +92,12 @@ begin
     return false;
   end if;
 
+  -- A server from before the XP curve changed does not send xp_curve. It would
+  -- read the new, larger totals as dozens of levels, so it may not save them.
+  if n.xp_curve > coalesce((p_profile ->> 'xp_curve')::integer, 1) then
+    raise exception 'The game was just updated. Reload the page.';
+  end if;
+
   n := jsonb_populate_record(n, p_profile);
 
   update public.profiles set
@@ -103,6 +126,10 @@ begin
     jail_until = n.jail_until,
     hospital_until = n.hospital_until,
     bathroom_ready_at = n.bathroom_ready_at,
+    xp_curve = n.xp_curve,
+    boss_ready_at = n.boss_ready_at,
+    drinks_today = n.drinks_today,
+    drinks_day = n.drinks_day,
     updated_at = now()
   where id = p_user;
 
@@ -138,6 +165,28 @@ grant execute on function public.commit_action(uuid, bigint, jsonb, integer, int
 --    and +35 when used. schema.sql never changes items that already exist.
 
 update public.items set happy_delta = 70 where slug = 'desk-gadgets';
+
+-- 5. Bosses: stronger Floors 2 to 5, smaller rewards for repeat wins, and a wait
+--    after each fight. Only fills in bosses that have none of this yet, so
+--    running it again keeps any numbers changed later.
+
+update public.bosses as b set
+  hp = v.hp,
+  strength = v.strength,
+  defense = v.defense,
+  speed = v.speed,
+  dexterity = v.dexterity,
+  repeat_cash_reward = v.repeat_cash,
+  repeat_xp_reward = v.repeat_xp,
+  wait_minutes = v.wait
+from (values
+  (1, 42, 12, 8, 10, 9, 30, 15, 60),
+  (2, 80, 20, 16, 14, 14, 50, 25, 90),
+  (3, 180, 45, 40, 30, 30, 90, 45, 120),
+  (4, 450, 100, 90, 60, 60, 130, 65, 150),
+  (5, 1000, 190, 170, 110, 110, 230, 115, 180)
+) as v (floor, hp, strength, defense, speed, dexterity, repeat_cash, repeat_xp, wait)
+where b.floor = v.floor and b.wait_minutes = 0 and b.repeat_xp_reward = 0;
 
 -- Make the Data API notice the new columns and function right away.
 notify pgrst, 'reload schema';

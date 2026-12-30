@@ -6,6 +6,7 @@ import { EscapeButton } from "@/components/escape-button";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
+import { DRINKS_PER_DAY, drinksLeft, isDrink, itemPrice } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
@@ -17,6 +18,8 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     profile.equipped_weapon_id === item.id || profile.equipped_armor_id === item.id;
   const consumable = item.kind === "consumable";
   const name = itemName(lang, item);
+  const price = itemPrice(item, profile.level);
+  const drinks = isDrink(item) ? drinksLeft(profile, game.now) : null;
   const lockout =
     item.clears_hospital && game.hospitalActive
       ? "hospital"
@@ -44,8 +47,8 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
       ? t("reason.owned")
       : profile.level < item.min_level
         ? t("reason.level", { n: item.min_level })
-        : profile.cash < item.price
-          ? t("reason.cash", { n: item.price - profile.cash })
+        : profile.cash < price
+          ? t("reason.cash", { n: price - profile.cash })
           : null);
   const useReason =
     noKey ??
@@ -55,7 +58,9 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
         ? t("reason.notHospital")
         : item.clears_jail && !game.jailActive
           ? t("reason.notJail")
-          : null);
+          : drinks === 0
+            ? t("reason.drinks")
+            : null);
   const equipReason =
     noKey ?? (owned < 1 ? t("reason.buyFirst") : equipped ? t("reason.equipped") : null);
 
@@ -78,7 +83,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             ) : null}
           </p>
         </div>
-        <span className="price digits">{t("shop.price", { n: item.price })}</span>
+        <span className="price digits">{t("shop.price", { n: price })}</span>
       </header>
       <p className="card-blurb">{itemBlurb(lang, item)}</p>
       <div className="chips">
@@ -87,6 +92,12 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
             {effect}
           </span>
         ))}
+        {drinks === null ? null : (
+          <span className={`chip ${drinks ? "chip-blue" : "chip-pink"}`}>
+            <PixelIcon name="coffee" size={18} />
+            {t("shop.drinks", { left: drinks, max: DRINKS_PER_DAY })}
+          </span>
+        )}
       </div>
       <div className="card-actions">
         {lockout ? (
