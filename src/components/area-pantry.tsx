@@ -4,14 +4,13 @@ import { Fragment } from "react";
 import { buyItem, consumeItem, equipItem } from "@/app/actions";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { EscapeButton } from "@/components/escape-button";
-import { GearEffectLines, RarityBadge } from "@/components/gear-details";
+import { DropChance, GearEffectLines, RarityBadge } from "@/components/gear-details";
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
-import { percent } from "@/lib/fight-rules";
 import { formatMs } from "@/lib/format-ms";
 import { nextDailyReset } from "@/lib/game-day";
-import { DROP_RATES, floorToBeat, winsUntilSure } from "@/lib/gear";
+import { floorToBeat } from "@/lib/gear";
 import { DRINKS_PER_DAY, drinksLeft, isDrink, itemPrice } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
@@ -124,11 +123,8 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
       <GearEffectLines item={item} />
       {rarity && item.floor ? (
         <p className="muted text-sm">
-          {t("gear.drop", {
-            floor: item.floor,
-            n: percent(DROP_RATES[rarity].chance),
-            wins: winsUntilSure(profile, { ...item, rarity }),
-          })}
+          {t("gear.drop", { floor: item.floor })}{" "}
+          <DropChance item={{ ...item, rarity }} profile={profile} />
         </p>
       ) : null}
       <div className="card-actions">

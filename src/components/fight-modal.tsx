@@ -114,12 +114,15 @@ function FightResult({ result }: { result: ActionResult }) {
       <p>{render({ ...message, more: more.filter(({ key }) => !LOOT_KEYS.has(key)) })}</p>
       {more
         .filter(({ key }) => LOOT_KEYS.has(key))
-        .map((line, index) => (
-          <p key={index} className="tone-yellow mt-1 flex items-center gap-2 font-semibold">
-            <PixelIcon name="shop" size={18} />
-            {render(line)}
-          </p>
-        ))}
+        .map((line, index) => {
+          const slug = line.refs?.item?.split(".")[1] ?? "";
+          return (
+            <p key={index} className="tone-yellow mt-1 flex items-center gap-2 font-semibold">
+              <PixelIcon name={hasSprite(slug) ? slug : "shop"} size={24} />
+              {render(line)}
+            </p>
+          );
+        })}
     </div>
   );
 }
@@ -221,7 +224,13 @@ export function FightModal({
             value={frame.playerHp}
             max={fight.playerHpMax}
           />
-          <PixelBar tone="pink" label={bossLabel} value={frame.bossHp} max={fight.bossHpMax} />
+          <PixelBar
+            tone="pink"
+            label={bossLabel}
+            shortLabel={t("fight.boss")}
+            value={frame.bossHp}
+            max={fight.bossHpMax}
+          />
           <StatusIcons status={frame.playerStatus} />
           <StatusIcons status={frame.bossStatus} />
         </div>

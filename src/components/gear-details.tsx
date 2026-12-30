@@ -1,8 +1,9 @@
 "use client";
 
 import { useLanguage } from "@/components/language-provider";
-import { describeEffects } from "@/lib/fight-rules";
-import type { Item, Rarity } from "@/lib/types";
+import { describeEffects, percent } from "@/lib/fight-rules";
+import { DROP_RATES, winsUntilSure } from "@/lib/gear";
+import type { Item, Profile, Rarity } from "@/lib/types";
 
 const RARITY_BADGE: Record<Rarity, string> = {
   common: "",
@@ -13,6 +14,14 @@ const RARITY_BADGE: Record<Rarity, string> = {
 export function RarityBadge({ rarity }: { rarity: Rarity }) {
   const { t } = useLanguage();
   return <span className={`badge ${RARITY_BADGE[rarity]}`}>{t(`gear.rarity.${rarity}`)}</span>;
+}
+
+/** How likely the next win is to drop it. */
+export function DropChance({ item, profile }: { item: Item & { rarity: Rarity }; profile: Profile }) {
+  const { t } = useLanguage();
+  const wins = winsUntilSure(profile, item);
+  if (wins === 1) return t("gear.dropSure");
+  return t("gear.dropChance", { n: percent(DROP_RATES[item.rarity].chance), wins });
 }
 
 /** What a piece does besides its stats, one line each. */

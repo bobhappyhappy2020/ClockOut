@@ -5,14 +5,13 @@ import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { LastFightButton } from "@/components/fight-modal";
 import { useLanguage } from "@/components/language-provider";
 import { lockReason } from "@/lib/lock-reason";
-import { RarityBadge } from "@/components/gear-details";
+import { DropChance, RarityBadge } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { type MessageKey, bossName, itemName, jobTitle } from "@/i18n/message";
 import { bossReward, bossWaitMs, hasBeaten, trainedPoints } from "@/lib/bosses";
 import { fightCost } from "@/lib/costs";
 import { describeSignature, percent } from "@/lib/fight-rules";
 import { formatMs } from "@/lib/format-ms";
-import { DROP_RATES, winsUntilSure } from "@/lib/gear";
 import type { Boss, GameSnapshot } from "@/lib/types";
 import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
@@ -52,10 +51,7 @@ function Drops({ boss, game }: { boss: Boss; game: GameSnapshot }) {
                 <span className="mb-1 block font-semibold">{itemName(lang, item)}</span>
                 <RarityBadge rarity={rarity} />{" "}
                 <span className="muted">
-                  {t("boss.drop", {
-                    n: percent(DROP_RATES[rarity].chance),
-                    wins: winsUntilSure(game.profile, { ...item, rarity }),
-                  })}
+                  <DropChance item={{ ...item, rarity }} profile={game.profile} />
                 </span>
               </span>
             </li>
@@ -131,14 +127,16 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
                 </div>
               ))}
             </dl>
-            <p className="text-sm">
-              {t("boss.suggested", {
-                level: boss.suggested_level,
-                training: boss.suggested_training,
-                have: profile.level,
-                points: trainedPoints(profile),
-              })}
-            </p>
+            {cleared ? null : (
+              <p className="text-sm">
+                {t("boss.suggested", {
+                  level: boss.suggested_level,
+                  training: boss.suggested_training,
+                  have: profile.level,
+                  points: trainedPoints(profile),
+                })}
+              </p>
+            )}
             <SignatureNote boss={boss} />
             <Drops boss={boss} game={game} />
             <div className="chips">
