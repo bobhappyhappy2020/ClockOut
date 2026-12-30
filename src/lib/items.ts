@@ -1,6 +1,6 @@
 import type { Message } from "@/i18n/message";
 import { gameDay } from "@/lib/game-day";
-import { clamp } from "@/lib/regen";
+import { FAST_REFILL, clamp } from "@/lib/regen";
 import type { InventoryRow, Item, ItemChange, Profile } from "@/lib/types";
 
 /** The Burnout Ward or HR Detention. */
@@ -24,6 +24,18 @@ export function copiesOf(
   itemId: number,
 ): Pick<InventoryRow, "quantity" | "upgrades"> {
   return { quantity: 0, upgrades: 0, ...inventory.find((row) => row.item_id === itemId) };
+}
+
+/** The inventory with these changes made. */
+export function withChanges(inventory: InventoryRow[], changes: ItemChange[]): InventoryRow[] {
+  if (!changes.length) return inventory;
+  const next = inventory.map((row) => ({ ...row }));
+  for (const { id, delta } of changes) {
+    const row = next.find((known) => known.item_id === id);
+    if (row) row.quantity += delta;
+    else next.push({ user_id: "", item_id: id, quantity: delta, dropped: 0, upgrades: 0 });
+  }
+  return next;
 }
 
 export const DRINKS_PER_DAY = 5;
@@ -84,8 +96,10 @@ export function addMorale(profile: Profile, amount: number): Message {
   return { key: "log.shop.morale", params: { n: profile.happy - before } };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
 /** What using one of these does to the player. Returns what the memo should add. */
-export function applyItem(profile: Profile, item: Item): Message[] {
+export function applyItem(profile: Profile, item: Item, now: number): Message[] {
   if (item.clears_hospital) {
     profile.hospital_until = null;
     profile.life = profile.life_max;
@@ -93,7 +107,7 @@ export function applyItem(profile: Profile, item: Item): Message[] {
   if (item.clears_jail) profile.jail_until = null;
 
   profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
-  const { happy = 0, life = 0 } = item.effects;
+  const { happy = 0, life = 0, refill_hours = 0, nerve_hours = 0 } = item.effects;
   const morale = item.happy_delta + Math.round(profile.happy_max * happy);
   const more = morale ? [addMorale(profile, morale)] : [];
 
@@ -101,6 +115,18 @@ export function applyItem(profile: Profile, item: Item): Message[] {
   const healed = item.life_delta + Math.round(profile.life_max * life);
   profile.life = clamp(before + healed, 0, profile.life_max);
   if (healed) more.push({ key: "log.item.life", params: { n: profile.life - before } });
+
+  const until = (hours: number) => new Date(now + hours * HOUR_MS).toISOString();
+  if (refill_hours) {
+    const refill = { from: until(0), until: until(refill_hours) };
+    profile.boosts = { ...profile.boosts, refill };
+    more.push({ key: "log.item.refill", params: { x: FAST_REFILL, n: refill_hours } });
+  }
+  if (nerve_hours) {
+    const nerve = { left: profile.nerve_max, until: until(nerve_hours) };
+    profile.boosts = { ...profile.boosts, nerve };
+    more.push({ key: "log.item.nerve", params: { n: nerve.left, min: nerve_hours * 60 } });
+  }
   return more;
 }
 
@@ -136,7 +162,7 @@ export function planEscape(
   const { params, refs } = namedItem(item);
 
   if (owned > 0) {
-    const more = [released, ...applyItem(profile, item)];
+    const more = [released, ...applyItem(profile, item, now)];
     return {
       message: { key: "log.escape.owned", params, refs, more },
       item: { id: item.id, delta: -1 },
@@ -147,7 +173,7 @@ export function planEscape(
   if (refused) return { refused };
 
   profile.cash -= item.price;
-  const more = [released, ...applyItem(profile, item)];
+  const more = [released, ...applyItem(profile, item, now)];
   // Bought and used at once, so the inventory does not change.
   return {
     message: { key: "log.escape.bought", params: { ...params, price: item.price }, refs, more },

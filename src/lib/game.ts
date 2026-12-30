@@ -1,5 +1,8 @@
 import { encodeMessage, isMessageKey, type Message } from "@/i18n/message";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
+import { clearLeftovers } from "@/lib/events";
+import type { Loot } from "@/lib/gear";
+import { withChanges } from "@/lib/items";
 import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { findAccount, verifiedPlayerId } from "@/lib/supabase/session";
@@ -14,7 +17,7 @@ import type {
 } from "@/lib/types";
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day, event, boosts";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -167,6 +170,8 @@ export type Player = {
   inventory: InventoryRow[];
   jailActive: boolean;
   hospitalActive: boolean;
+  /** What went with an event that is over. Already done here, and saved by the next action. */
+  leftovers: Loot;
   /** The moment the profile was brought up to date. Use it for every timer. */
   now: number;
 };
@@ -201,10 +206,15 @@ export async function loadMutablePlayer(userId: string): Promise<Player> {
   if (items.error) throw dbError(items.error);
   if (inventory.error) throw dbError(inventory.error);
 
+  const known = knownItems(items.data);
+  const owned = inventory.data as InventoryRow[];
+  const leftovers = clearLeftovers(regen.profile, known, owned, now);
+
   return {
     profile: regen.profile,
-    items: knownItems(items.data),
-    inventory: inventory.data as InventoryRow[],
+    items: known,
+    inventory: withChanges(owned, leftovers.items),
+    leftovers,
     jailActive: regen.jailActive,
     hospitalActive: regen.hospitalActive,
     now,

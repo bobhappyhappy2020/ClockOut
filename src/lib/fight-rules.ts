@@ -1,5 +1,6 @@
 import type { Message } from "@/i18n/message";
 import { DRINKS_PER_DAY } from "@/lib/items";
+import { FAST_REFILL } from "@/lib/regen";
 import type { Item, Signature } from "@/lib/types";
 
 /**
@@ -20,6 +21,8 @@ export const WEAKENED = 0.15;
 /** A dazed player's turn is skipped, or does part of its damage. Each has this chance. */
 export const DAZE_CHANCE = 1 / 3;
 export const DAZE_DAMAGE = 0.5;
+/** What is left of a signature attack that worn gear halves. */
+export const HALVED = 0.5;
 export const DETENTION_MS = 10 * 60 * 1000;
 
 export const percent = (share: number) => Math.round(share * 1000) / 10;
@@ -31,9 +34,15 @@ export function describeEffects({
   no_crit,
   payout,
   drinks,
+  copy,
+  halve,
+  throw: thrown,
+  refill_hours,
+  nerve_hours,
   ...effects
 }: Item["effects"]): Message[] {
   const notes: Message[] = [];
+  if (copy) notes.push({ key: `gear.effect.copy_${copy}` });
   for (const name of Object.keys(effects) as Array<keyof typeof effects>) {
     notes.push({
       key: name === "crit" && effects.crit_low ? "gear.effect.crit_high" : `gear.effect.${name}`,
@@ -53,6 +62,14 @@ export function describeEffects({
   if (payout) notes.push({ key: "gear.effect.payout", params: { n: payout } });
   if (drinks) {
     notes.push({ key: "gear.effect.drinks", params: { n: drinks, max: DRINKS_PER_DAY } });
+  }
+  if (thrown) notes.push({ key: "gear.effect.throw", params: { n: thrown } });
+  if (refill_hours) {
+    notes.push({ key: "gear.effect.refill_hours", params: { x: FAST_REFILL, n: refill_hours } });
+  }
+  if (nerve_hours) notes.push({ key: "gear.effect.nerve_hours", params: { n: nerve_hours * 60 } });
+  for (const type of halve ?? []) {
+    notes.push({ key: "gear.effect.halve", params: { type }, refs: { type: `boss.type.${type}` } });
   }
   for (const type of block ?? []) {
     notes.push({ key: "gear.effect.block", params: { type }, refs: { type: `boss.type.${type}` } });

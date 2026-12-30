@@ -42,7 +42,7 @@ function SignatureNote({ boss }: { boss: Boss }) {
   );
 }
 
-function Drop({ sprite, name, children }: { sprite: string; name: string; children: ReactNode }) {
+export function Drop({ sprite, name, children }: { sprite: string; name: string; children: ReactNode }) {
   return (
     <li className="flex items-center gap-3">
       <span className="sprite-tile">

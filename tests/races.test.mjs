@@ -3,14 +3,22 @@
  * saved. Needs a local Supabase stack and `next start`; see README.md.
  */
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHmac, generateKeyPairSync, sign } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { before, describe, test } from "node:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import { CRIMES } from "../src/lib/crimes.ts";
 import { BOSSES, GEAR, ITEMS } from "./catalog.mjs";
+import "./src-alias.mjs";
+
+const { activeEvent } = await import("../src/lib/events.ts");
+const { dayEnd, dayStart } = await import("../src/lib/game-day.ts");
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -57,6 +65,17 @@ function cookieFor(session) {
     : chunks.map((chunk, index) => `${COOKIE}.${index}=${chunk}`).join("; ");
 }
 
+/**
+ * Every limit of today's event reached, so the tests that are not about events
+ * give the same results while one is on.
+ */
+function eventUsedUp() {
+  const event = activeEvent(Date.now());
+  if (!event) return {};
+  const all = Object.fromEntries(event.drops.map(({ slug }) => [slug, 999]));
+  return { from: event.from, day: "9999-12-31", today: all, got: all, misses: {} };
+}
+
 /** `xp_curve: 1` makes a player from before the XP curve changed. */
 async function newPlayer(changes = {}) {
   count += 1;
@@ -64,8 +83,21 @@ async function newPlayer(changes = {}) {
   check(await admin.auth.admin.createUser({ ...credentials, email_confirm: true }));
   const client = createClient(API, ANON_KEY, { auth });
   const { session, user } = check(await client.auth.signInWithPassword(credentials));
-  check(await admin.from("profiles").update({ xp_curve: 2, ...changes }).eq("id", user.id));
+  check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), ...changes }).eq("id", user.id));
   return { id: user.id, client, session, cookie: cookieFor(session) };
+}
+
+/** A token the stack really signed, for any player and expiry. */
+async function signed(id, exp) {
+  const { stdout } = await promisify(execFile)(
+    "npx",
+    ["--yes", "supabase@3.8.0", "gen", "bearer-jwt", "--workdir", "tests"].concat(
+      ["--role", "authenticated", "--sub", id, "--exp", exp.toISOString()],
+      // Without this, a token that expires far ahead also starts far ahead.
+      ["--payload", JSON.stringify({ iat: 1_700_000_000, aud: "authenticated" })],
+    ),
+  );
+  return stdout.match(/[\w-]+\.[\w-]+\.[\w-]+/)[0];
 }
 
 async function saved(player) {
@@ -82,7 +114,7 @@ async function saved(player) {
 }
 
 async function act(player, name, ...args) {
-  const response = await fetch(`${APP}/`, {
+  const response = await fetch(`${player.app ?? APP}/`, {
     method: "POST",
     redirect: "manual",
     headers: {
@@ -1279,6 +1311,239 @@ describe("spares and loot", { concurrency: false }, () => {
   });
 });
 
+describe("events", { concurrency: false }, () => {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const id = (slug) => ITEMS.find((item) => item.slug === slug).id;
+  const clock = join(tmpdir(), `clock-${process.pid}`);
+  let app;
+  let server;
+
+  /** A second copy of the app, whose clock these tests can move. */
+  before(async () => {
+    const probe = createServer().listen(0);
+    await new Promise((resolve) => probe.once("listening", resolve));
+    const { port } = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+    writeFileSync(clock, "0");
+    const preload = new URL("./clock.mjs", import.meta.url).href;
+    server = spawn("node_modules/.bin/next", ["start", "-p", port], {
+      env: { ...process.env, NODE_OPTIONS: `--import ${preload}`, TEST_CLOCK: clock },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    app = `http://localhost:${port}`;
+    for (let tries = 0; ; tries += 1) {
+      const up = await fetch(`${app}/login`).catch(() => null);
+      if (up?.ok) break;
+      assert.ok(tries < 120, "the second server did not start");
+      await sleep(250);
+    }
+  });
+  after(() => server?.kill());
+
+  /** Moves the clock of that server. Its time then runs on from there. */
+  async function moveTo(time) {
+    writeFileSync(clock, String(time - Date.now()));
+    await sleep(60);
+  }
+
+  /** Beats every boss with ease, and stays signed in whatever the clock says. */
+  async function guest(changes = {}, owned = {}) {
+    const player = await newPlayer({
+      level: 99,
+      ...{ strength: 9000, defense: 9000, speed: 9000, dexterity: 9000 },
+      ...{ energy: 1000, energy_max: 1000 },
+      floor_unlocked: 10,
+      boss_wins: Object.fromEntries(BOSSES.map(({ floor }) => [floor, 1])),
+      event: {},
+      ...changes,
+    });
+    const expiry = new Date("2099-01-01T00:00:00Z");
+    const session = {
+      ...player.session,
+      access_token: await signed(player.id, expiry),
+      expires_at: expiry.getTime() / 1000,
+    };
+    const rows = Object.entries(owned).map(([slug, quantity]) => ({
+      user_id: player.id,
+      item_id: id(slug),
+      quantity,
+    }));
+    if (rows.length) check(await admin.from("player_inventory").insert(rows));
+    return { ...player, app, cookie: cookieFor(session) };
+  }
+
+  const wins = (player) => Promise.all(BOSSES.map(({ floor }) => act(player, "fightBoss", floor)));
+  /** An event in progress: `got` so far, and wins since the last one. */
+  const tally = (from, day, got = {}, misses = {}, today = got) => ({ from, day, today, got, misses });
+  const page = async (player) =>
+    (await fetch(`${app}/`, { headers: { Cookie: player.cookie } })).text();
+
+  test("an event starts at 12:00 AM on its first day and ends after its last", async () => {
+    const first = dayStart("2027-02-05");
+    const over = dayEnd("2027-02-12");
+    const love = "Valentine";
+    for (const [time, on] of [
+      [first - 12 * HOUR, null],
+      [first - 30_000, null],
+      [first + 500, "2027-02-05"],
+      [over - 30_000, "2027-02-05"],
+      [over + 500, "2027-02-13"],
+    ]) {
+      const player = await guest({ event: {} });
+      await moveTo(time);
+      const html = await page(player);
+      assert.equal(html.includes("Lunar New Year"), on === "2027-02-05", `${time}`);
+      assert.equal(html.includes(love), on === "2027-02-13", `${time}`);
+      const result = await act(player, "fightBoss", 1);
+      assert.equal(result.success, true);
+      assert.equal((await saved(player)).profile.event.from ?? null, on, `${time}`);
+    }
+  });
+
+  test("10 wins sent together bring one lanyard, and its bonus is told and saved", async () => {
+    await moveTo(dayStart("2027-08-28") + HOUR);
+    const player = await guest();
+    const start = await saved(player);
+    const results = await wins(player);
+    const end = await saved(player);
+    assert.ok(results.filter(({ success }) => success).length > 1);
+    assert.equal(end.items[id("flag-lanyard")], 1);
+    assert.equal(end.profile.event.got["flag-lanyard"], 1);
+    assertNothingLost(start, end, results);
+
+    await moveTo(dayStart("2027-08-29") + 12 * HOUR);
+    const next = await act(player, "fightBoss", 10);
+    const bonus = notes(next, "log.loot.cash").find(({ refs }) => refs?.loot === "item.flag-lanyard.name");
+    assert.equal(bonus.params.cash, Math.floor(next.message.params.cash / 10));
+  });
+
+  test("wins sent together bring a guaranteed drop once", async () => {
+    for (const [slug, from, misses] of [
+      ["auntie-shield", "2027-02-05", 14],
+      ["bouquet", "2027-02-13", 7],
+      ["weekend-pass", "2027-08-28", 9],
+    ]) {
+      await moveTo(dayStart(from) + HOUR);
+      const player = await guest({ event: tally(from, from, {}, { [slug]: misses }) });
+      const start = await saved(player);
+      const results = await wins(player);
+      const end = await saved(player);
+      assert.equal(end.items[id(slug)], 1, slug);
+      assert.equal(end.profile.event.got[slug], 1, slug);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("wins sent together never pass a daily limit, which starts again at 12:00 AM", async () => {
+    const day = "2027-12-20";
+    const mug = "santa-mug";
+    await moveTo(dayEnd(day) - 5 * MINUTE);
+    const player = await guest({ event: tally("2027-12-18", day, { [mug]: 9 }) });
+    for (let round = 0; round < 3; round += 1) {
+      await wins(player);
+      check(await admin.from("profiles").update({ boss_ready_at: {}, life: 9000, life_max: 9000 }).eq("id", player.id));
+    }
+    assert.equal((await saved(player)).profile.event.got[mug], 10);
+
+    await moveTo(dayEnd(day) + 500);
+    await wins(player);
+    const { profile } = await saved(player);
+    assert.equal(profile.event.day, "2027-12-21");
+    assert.equal(profile.event.got[mug], 10 + (profile.event.today[mug] ?? 0));
+  });
+
+  test("Slack Off jobs sent together find one memo, which fills Audacity once", async () => {
+    await moveTo(dayStart("2027-04-01") + HOUR);
+    const player = await guest({ nerve: 113, nerve_max: 113 });
+    const start = await saved(player);
+    const results = await times(10, () => act(player, "commitCrime", "poop-break"));
+    const end = await saved(player);
+    assert.ok(results.some(({ success }) => success));
+    assert.equal(end.items[id("salary-memo")], 1);
+    assertNothingLost(start, end, results);
+
+    const used = await times(5, () => act(player, "consumeItem", id("salary-memo")));
+    assert.equal(used.filter(({ ok }) => ok).length, 1);
+    const { profile } = await saved(player);
+    assert.equal(profile.nerve, 113);
+    const { left } = profile.boosts.nerve;
+    await act(player, "commitCrime", "poop-break");
+    const next = (await saved(player)).profile;
+    assert.equal(next.nerve, 113);
+    assert.ok(next.boosts.nerve.left < left);
+
+    await moveTo(dayStart("2027-04-01") + 3 * HOUR);
+    await act(player, "commitCrime", "poop-break");
+    assert.ok((await saved(player)).profile.nerve < 113);
+  });
+
+  test("the pass is used once and fills Energy twice as fast", async () => {
+    const time = dayStart("2027-08-30") + HOUR;
+    await moveTo(time);
+    const at = new Date(time).toISOString();
+    const empty = { energy: 0, energy_updated_at: at };
+    const [player, plain] = [await guest(empty, { "weekend-pass": 1 }), await guest(empty)];
+    const used = await times(5, () => act(player, "consumeItem", id("weekend-pass")));
+    assert.equal(used.filter(({ ok }) => ok).length, 1);
+    await moveTo(time + 5 * HOUR);
+    for (const one of [player, plain]) await act(one, "takeBathroomBreak");
+    const [fast, slow] = [(await saved(player)).profile.energy, (await saved(plain)).profile.energy];
+    assert.ok(Math.abs(fast - 2 * slow) <= 2 && slow > 0, `${fast} and ${slow}`);
+  });
+
+  test("a mug is thrown in each fight, and one stays after the event", async () => {
+    await moveTo(dayStart("2027-12-31") + HOUR);
+    const event = tally("2027-12-18", "2027-12-31", { "santa-mug": 10 });
+    const player = await guest({ event }, { "santa-mug": 3 });
+    const results = await wins(player);
+    const thrown = results.filter(({ fight }) => fight).length;
+    assert.ok(thrown > 3);
+    assert.equal((await saved(player)).items[id("santa-mug")], 0);
+
+    const other = await guest({ event }, { "santa-mug": 7 });
+    await moveTo(dayEnd("2027-12-31") + 500);
+    for (const one of [player, other]) {
+      await times(3, () => act(one, "takeBathroomBreak"));
+      assert.equal((await saved(one)).items[id("santa-mug")], 1);
+      await act(one, "fightBoss", 1);
+      assert.equal((await saved(one)).items[id("santa-mug")], 1);
+    }
+  });
+
+  test("a bouquet can be worn until the event ends, then the best weapon takes over", async () => {
+    await moveTo(dayStart("2027-02-15") + HOUR);
+    const player = await guest({}, { bouquet: 1, "broken-stapler": 1, "labor-law": 1 });
+    assert.equal((await act(player, "equipItem", id("bouquet"))).ok, true);
+    assert.equal((await saved(player)).profile.equipped_weapon_id, id("bouquet"));
+
+    await moveTo(dayEnd("2027-02-15") + 500);
+    const results = await times(4, () => act(player, "trainStat", "strength", 1));
+    const end = await saved(player);
+    assert.equal(end.items[id("bouquet")], 0);
+    assert.equal(end.profile.equipped_weapon_id, id("labor-law"));
+    assert.equal(results.flatMap((result) => notes(result, "log.event.over")).length, 1);
+    assert.equal((await act(player, "equipItem", id("bouquet"))).ok, false);
+  });
+
+  test("event items cannot be bought, and what is not for sale stays", async () => {
+    await moveTo(dayStart("2027-02-06"));
+    const slugs = ITEMS.filter(({ id: item }) => item >= 33).map(({ slug }) => slug);
+    const player = await guest({ cash: 999_999 }, Object.fromEntries(slugs.map((slug) => [slug, 1])));
+    const start = await saved(player);
+    for (const slug of slugs) {
+      assert.equal((await act(player, "buyItem", id(slug))).ok, false, slug);
+      const { ok } = await act(player, "sellItem", id(slug));
+      assert.equal(ok, slug === "rm5-note", slug);
+    }
+    assert.equal((await act(player, "consumeItem", id("flag-lanyard"))).message.key, "err.keepsake");
+    assert.equal((await act(player, "equipItem", id("flag-lanyard"))).ok, false);
+    const end = await saved(player);
+    assert.equal(end.profile.cash, start.profile.cash + 5);
+    assert.deepEqual(end.items[id("auntie-shield")], 1);
+  });
+});
+
 describe("saving", () => {
   const save = (client, player, changes = {}) =>
     client.rpc("commit_action", {
@@ -1447,17 +1712,6 @@ describe("login check", { concurrency: false }, () => {
 
   const decode = (part) => JSON.parse(Buffer.from(part, "base64url").toString());
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-
-  /** A token the stack really signed, for any player and expiry. */
-  async function signed(id, exp) {
-    const { stdout } = await promisify(execFile)(
-      "npx",
-      ["--yes", "supabase@3.8.0", "gen", "bearer-jwt", "--workdir", "tests"].concat(
-        ["--role", "authenticated", "--sub", id, "--exp", exp.toISOString()],
-      ),
-    );
-    return stdout.match(/[\w-]+\.[\w-]+\.[\w-]+/)[0];
-  }
 
   async function assertSignedOut(cookie, label) {
     assert.equal(goesTo(await open(cookie)), "/login", label);

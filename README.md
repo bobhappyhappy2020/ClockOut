@@ -86,6 +86,8 @@ The timer starts when a full bar is first spent and keeps running after that, so
 
 Gaining a level raises all four maximums and fills all four bars. `takeTurn` does this after the action's own costs, for every action, so an action only has to add the XP. It never ends the Burnout Ward or HR Detention.
 
+The Weekend Pass and the Salary Memo refill faster for a while: `profiles.boosts`, applied in `src/lib/regen.ts` with everything else.
+
 Level L needs 80 x L XP to finish. A full Audacity bar never pays for that, even when every roll wins, so one refill cannot lead straight to the next. `tests/crimes.test.mjs` checks it for every action, so it will fail if a new one pays too much XP.
 
 Players from before this curve have `profiles.xp_curve = 1`. `toCurrentCurve` in `src/lib/regen.ts` moves them to it, at the same level and progress, when they are loaded. Their next action saves the new total and `xp_curve = 2` together, so it happens once. `commit_action` refuses a save from an older server for a player who has moved.
@@ -126,6 +128,26 @@ To rename a boss, or give its floor to another one, keep the old name in the dic
 `tests/gear.test.mjs` compares fights with `tests/fixtures/fights.json`, the results the balance was worked out with, so it also fails when a number changes. After changing the balance on purpose, update that file too. `resolveFight` takes its dice as an argument, so a test can roll any number it wants.
 
 `src/lib/fight-replay.ts` keeps every replay under about 8 seconds, however many turns and signature attacks a fight has.
+
+## Seasonal events
+
+An event is one entry in `EVENTS` in `src/lib/events.ts`: its dates, and what a win can bring while it is on. The server and the event card both read it, so the card always shows the real chances, limits and dates.
+
+- **Dates:** the first and last [game day](#game-day), one pair for every year. An event starts at 12:00 AM on the first day and ends at 12:00 AM after the last one. It never repeats by itself: without a pair for this year it is off. `tests/events.test.mjs` fails if two events overlap, because their bonuses would add up.
+- **Lunar New Year:** take its date from the official public holiday list. Do not work it out in code: the calendar in Node puts the new year of 2027 a day late.
+- **Drops:** each one has its own roll per win, with a limit for a day and for the whole event, and some are certain after enough wins. The `EventDrop` type describes every option. A drop with `opens` is a box that opens at once and is never in the inventory. Events come on top of normal drops and loot.
+- **What the items do:** in `items.effects`, like any other item. A `keepsake` works by being owned, while its event is on; it is never used, worn or sold. Event gear copies the numbers of the best piece the player owns, so it is never stronger than what they have earned.
+- **What was used up:** `profiles.event` holds what a player got from the event that is on, for the limits. A new event starts it again. `profiles.boosts` holds what the Weekend Pass and the Salary Memo still give.
+- **After the event:** `after` says how many of an item stay, or all of them when it is left out. `clearLeftovers` takes the rest away the next time the player is loaded, and puts the best weapon or armor they own in place of worn gear that went.
+- **Trading:** nothing an event gives is in the shop, so every copy came from an event. What `after` takes away should not change hands, and one player's limits do not count what they get from another.
+
+To run an event again, add its dates for that year. To add a new one:
+
+1. Add an entry to `EVENTS`, with dates that no other event uses.
+2. Add `event.<id>.name` and `event.<id>.blurb` in both languages.
+3. Add each new item as in [Bosses, gear and drops](#bosses-gear-and-drops), with `sold` false and no `floor`. A box needs its text and a sprite, but no row.
+
+The SQL only adds the items. Nothing starts before the dates in the code say so.
 
 ## Slack Off
 
@@ -179,7 +201,7 @@ npm test
 
 `npm test` needs Node 22.18 or later. It runs every `tests/*.test.mjs` except the races, so a new file is picked up by itself. CI runs lint, typecheck, tests and the build on every pull request.
 
-`npm run test:races` fires parallel requests at the real Server Actions, and checks that boss waits, the drink limit, locked Slack Off actions and impossible training counts hold. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
+`npm run test:races` fires parallel requests at the real Server Actions, and checks that boss waits, the drink limit, locked Slack Off actions and impossible training counts hold. To play the [events](#seasonal-events) it also starts a second copy of the built app, whose clock it can move with `tests/clock.mjs`. The game itself has no way to change the date. It writes test players, so it refuses to run unless both the app and Supabase are on this machine. It needs Docker:
 
 ```bash
 npx supabase@3.8.0 start --workdir tests

@@ -11,7 +11,7 @@ create table if not exists public.items (
   slug text not null unique,
   name text not null,
   name_zh text not null,
-  kind text not null check (kind in ('consumable', 'weapon', 'armor', 'perk', 'valuable')),
+  kind text not null check (kind in ('consumable', 'weapon', 'armor', 'perk', 'valuable', 'keepsake')),
   price integer not null check (price >= 0),
   description text not null,
   energy_delta integer not null default 0,
@@ -90,7 +90,9 @@ create table if not exists public.profiles (
   drinks_day date,
   boss_wins jsonb not null default '{}',
   drop_misses jsonb not null default '{}',
-  payout_day date
+  payout_day date,
+  event jsonb not null default '{}',
+  boosts jsonb not null default '{}'
 );
 
 -- `create table if not exists` skips columns on a database that already has the table.
@@ -103,7 +105,9 @@ alter table public.profiles
   add column if not exists drinks_day date,
   add column if not exists boss_wins jsonb not null default '{}',
   add column if not exists drop_misses jsonb not null default '{}',
-  add column if not exists payout_day date;
+  add column if not exists payout_day date,
+  add column if not exists event jsonb not null default '{}',
+  add column if not exists boosts jsonb not null default '{}';
 
 alter table public.profiles alter column xp type bigint;
 
@@ -269,6 +273,8 @@ begin
     boss_wins = n.boss_wins,
     drop_misses = n.drop_misses,
     payout_day = n.payout_day,
+    event = n.event,
+    boosts = n.boosts,
     updated_at = now()
   where id = p_user;
 
@@ -541,6 +547,31 @@ insert into public.items (
    'From a supplier who would like to stay one.', 0, 7, '{"happy": 1, "life": 0.5}', false),
   (32, 'fake-watch', 'Fake Luxury Watch', '高仿名表', 'valuable', 8000,
    'Ticks loudly. The second hand goes backwards.', 0, 8, '{}', false)
+on conflict (id) do nothing;
+
+-- Event items. Which event brings each one, when and how often is in src/lib/events.ts.
+-- None of them is in the shop, and none belongs to a floor.
+insert into public.items (
+  id, slug, name, name_zh, kind, price, description, rarity, effects, sold
+) values
+  (33, 'rm5-note', 'RM5 Note', '五令吉纸币', 'valuable', 100,
+   'All of it, from the boss himself.', null, '{}', false),
+  (34, 'bak-kwa', 'Bak Kwa / Nian Gao', '肉干 / 年糕', 'perk', 0,
+   'From the box in the pantry that nobody was meant to open yet.', null, '{"happy": 1, "life": 0.5}', false),
+  (35, 'auntie-shield', 'Auntie''s Interrogation Shield', '七大姑八大姨防御盾', 'armor', 0,
+   'After "when are you getting married", office gossip is nothing.', 'epic', '{"copy": "stats", "halve": ["gossip"]}', false),
+  (36, 'pantry-chocolate', 'Crying in the Pantry Chocolate', '茶水间哭泣巧克力', 'perk', 0,
+   'Best eaten between the fridge and the wall.', null, '{"life": 1}', false),
+  (37, 'bouquet', 'Passive-Aggressive Bouquet', '阴阳怪气花束', 'weapon', 0,
+   'The card says "No worries if not!"', null, '{"copy": "all", "low_str": 0.1}', false),
+  (38, 'salary-memo', 'Fake "Salary Increment" Memo', '假加薪通知', 'perk', 0,
+   'Signed by someone called April.', null, '{"nerve_hours": 1}', false),
+  (39, 'flag-lanyard', 'Flag-Printed Lanyard', '国旗挂绳', 'keepsake', 0,
+   'Nobody questions a person this patriotic.', null, '{"cash": 0.1}', false),
+  (40, 'weekend-pass', 'Extra Long Weekend Pass', '超长周末通行证', 'perk', 0,
+   'Two public holidays, one annual leave, nine days off.', null, '{"refill_hours": 24}', false),
+  (41, 'santa-mug', 'Ugly Secret Santa Mug', '圣诞丑杯', 'keepsake', 0,
+   'The gift limit was $10. They spent $2.', null, '{"throw": 2}', false)
 on conflict (id) do nothing;
 
 -- Only for players who had these before gear came in tiers. See upgrade.sql.

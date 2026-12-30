@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { formatNumber } = await import("../src/i18n/number.ts");
 const { renderMessage, translate } = await import("../src/i18n/message.ts");

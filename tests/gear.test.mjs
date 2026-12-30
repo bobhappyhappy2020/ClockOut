@@ -1,23 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
 import { BOSSES, GEAR, ITEMS } from "./catalog.mjs";
 import { rollFloat, setSeed } from "./seeded-rng.mjs";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { resolveFight } = await import("../src/lib/combat.ts");
 const { isPromotion, topFloor } = await import("../src/lib/bosses.ts");
 const { DETENTION_MS } = await import("../src/lib/fight-rules.ts");
+const { isEventItem } = await import("../src/lib/events.ts");
 const { gameDay } = await import("../src/lib/game-day.ts");
 const {
   DROP_RATES,
@@ -58,7 +49,7 @@ function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dext
       speed: speed + bonus.spd,
       dexterity: dexterity + bonus.dex,
       cash,
-      effects: equippedEffects(profile, ITEMS),
+      effects: equippedEffects(profile, ITEMS, []),
     },
     BOSSES[floor - 1],
     rollFloat,
@@ -156,6 +147,26 @@ describe("one roll at a time", () => {
     const you = { effects: { soften: 0.15 } };
     assert.equal(turns([MISS, 0, 0.2], { you })[1][1], 26);
     assert.equal(turns([MISS, 0, 0.2], { you: { ...you, defense: 9999 } })[1][1], 3);
+  });
+
+  test("one thing is thrown, with the first hit that does not jam", () => {
+    const throws = { item: bySlug("santa-mug"), times: 2 };
+    const thrown = outcome([0, 0.2, MISS, ...HIT], { you: { throws } });
+    const own = thrown.turns.filter(({ actor }) => actor === "player");
+    assert.deepEqual(own.slice(0, 2).map(({ damage, word }) => [damage, word]), [[50, "thrown"], [25, undefined]]);
+    assert.equal(thrown.thrown, true);
+    const jammed = outcome([0, 0.2, 0.1, MISS, 0, 0.2, 0.9], { you: { throws, effects: { jam: 0.15 } } });
+    const after = jammed.turns.filter(({ actor }) => actor === "player");
+    assert.deepEqual(after.slice(0, 2).map(({ damage, word }) => [damage, word]), [[1, "jammed"], [50, "thrown"]]);
+    assert.equal(outcome([], { you: { throws } }).thrown, false, "nothing hit, so nothing is used up");
+  });
+
+  test("halved signatures do half, bleeding included, and other types do it all", () => {
+    const you = { effects: { halve: ["gossip"] } };
+    const attack = (signature) => turns([MISS], { you, boss: { signature: { chance: 1, type: "gossip", ...signature } } });
+    assert.deepEqual(attack({ damage: 0.16 })[1], ["boss", 8, "half"]);
+    assert.deepEqual(attack({ damage: 0.16, type: "call" })[1], ["boss", 16, undefined]);
+    assert.ok(attack({ damage: 0.1, bleed: 3 }).some(([, damage, word]) => damage === 5 && word === "bleed"));
   });
 
   test("a stunned boss loses one turn, and never two in a row", () => {
@@ -412,8 +423,8 @@ describe("loot", () => {
         if (item.floor !== null) assert.equal(item.floor, Number(floor), slug);
       }
     }
-    for (const item of ITEMS.filter(({ kind }) => ["perk", "valuable"].includes(kind))) {
-      assert.ok(lootSource(item), `${item.slug} never drops`);
+    for (const item of ITEMS.filter(({ kind }) => ["perk", "valuable", "keepsake"].includes(kind))) {
+      assert.notEqual(Boolean(lootSource(item)), isEventItem(item), `${item.slug} has one source`);
     }
     assert.equal(lootSource(bySlug("hoodie")), undefined);
   });

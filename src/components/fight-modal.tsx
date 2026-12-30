@@ -104,6 +104,8 @@ const LOOT_KEYS: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "log.gear.replaced",
   "log.loot.item",
   "log.loot.cash",
+  "log.box.item",
+  "log.box.happy",
 ]);
 
 /** The memo of the fight, with everything it brought on its own line. */
@@ -116,7 +118,9 @@ function FightResult({ result }: { result: ActionResult }) {
       {more
         .filter(({ key }) => LOOT_KEYS.has(key))
         .map((line, index) => {
-          const slug = line.refs?.item?.split(".")[1] ?? "cash";
+          const { item, box, loot } = line.refs ?? {};
+          const named = [item, box, loot].find((ref) => ref?.startsWith("item."));
+          const slug = named?.split(".")[1] ?? "cash";
           return (
             <p key={index} className="tone-yellow mt-1 flex items-center gap-2 font-semibold">
               <PixelIcon name={hasSprite(slug) ? slug : "shop"} size={24} />

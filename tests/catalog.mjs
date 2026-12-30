@@ -84,4 +84,5 @@ export function load(table, sql) {
 
 export const ITEMS = load("items", readSql("schema.sql"));
 export const BOSSES = load("bosses", readSql("schema.sql"));
-export const GEAR = ITEMS.filter((item) => item.rarity !== null);
+/** The gear of the ladder. Event gear has no floor. */
+export const GEAR = ITEMS.filter((item) => item.rarity !== null && item.floor !== null);
