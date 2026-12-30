@@ -1160,52 +1160,138 @@
   .fighter {
     position: relative;
     justify-self: center;
+  }
+
+  .fighter[data-side="player"] {
+    --toward: 1;
+  }
+  .fighter[data-side="boss"] {
+    --toward: -1;
+  }
+
+  .fighter-body {
     transition: transform 110ms steps(3);
   }
 
-  .fighter[data-acting="true"][data-side="left"] {
-    transform: translateX(16px);
+  .fighter[data-acting="true"] .fighter-body {
+    transform: translateX(calc(var(--toward) * 16px));
   }
-  .fighter[data-acting="true"][data-side="right"] {
-    transform: translateX(-16px);
-  }
-  .fighter[data-beaten="true"] {
-    transform: rotate(90deg);
+  .fighter[data-beaten="true"] .fighter-body {
+    transform: rotate(calc(var(--toward) * -90deg));
     filter: grayscale(0.8);
   }
-  .fighter[data-beaten="true"][data-side="left"] {
-    transform: rotate(-90deg);
+
+  .fighter [data-struck="true"] {
+    animation: struck 240ms steps(4);
   }
 
   .hit {
+    --lane: 0rem;
     position: absolute;
-    top: -2rem;
-    left: 50%;
+    top: -1.75rem;
+    left: calc(50% + var(--lane));
     translate: -50% 0;
     color: var(--pink-light);
     font-family: var(--font-heading);
-    font-size: 1.5rem;
+    font-size: 1.75rem;
     font-weight: max(700, var(--heading-weight));
+    line-height: 1;
     white-space: nowrap;
-    text-shadow: 0 3px 0 var(--bg-deep);
-    animation: hit-pop 300ms steps(5) both;
+    text-shadow:
+      3px 0 0 var(--bg-deep),
+      -3px 0 0 var(--bg-deep),
+      0 -3px 0 var(--bg-deep),
+      0 3px 0 var(--bg-deep);
+    pointer-events: none;
+    animation: hit-float 800ms steps(10) both;
   }
 
-  .hit[data-miss="true"] {
+  .fighter[data-side="boss"] .hit {
+    color: var(--yellow);
+  }
+
+  .fighter .hit[data-miss="true"] {
     color: var(--muted);
-    font-size: 1rem;
+    font-size: 1.25rem;
+  }
+
+  /* Quick fights overlap their numbers, so neighbours float in different lanes. */
+  .hit[data-lane="1"] {
+    --lane: -1.75rem;
+  }
+  .hit[data-lane="2"] {
+    --lane: 1.75rem;
+  }
+
+  .modal-fight .bar-fill {
+    transition: width 160ms steps(4);
+  }
+  .modal-fight .bar-ghost {
+    transition: width 260ms ease-in 160ms;
+  }
+
+  /* Holds its height while the fight plays, so nothing jumps when it ends. */
+  .fight-result {
+    display: grid;
+    min-height: 4rem;
+    align-content: center;
+    margin-block: 0.75rem;
+  }
+
+  .fight-result .feedback {
+    margin-top: 0;
+  }
+
+  .fight-result [data-actor="player"] {
+    color: var(--yellow);
+  }
+  .fight-result [data-actor="boss"] {
+    color: var(--pink-light);
   }
 
   .fight-log {
     display: grid;
+    align-content: start;
     gap: 0.25rem;
-    max-height: 9rem;
+    height: 9.5rem;
     overflow-y: auto;
     margin-top: 0.5rem;
     border-radius: 6px;
     background: var(--bg-deep);
     padding: 0.6rem 0.75rem;
     font-size: 0.8125rem;
+  }
+
+  .fight-log li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .fight-log b {
+    flex-shrink: 0;
+    font-family: var(--font-heading);
+    font-size: 0.875rem;
+    color: var(--yellow);
+  }
+
+  .fight-log li[data-actor="boss"] b {
+    color: var(--pink-light);
+  }
+
+  .fight-log li b[data-miss="true"] {
+    color: var(--muted);
+  }
+
+  .fight-keys {
+    display: flex;
+    gap: 0.6rem;
+    margin-top: 1rem;
+  }
+
+  .fight-keys .key:last-child {
+    flex-grow: 1;
   }
 
   .toast-slot {
@@ -1644,10 +1730,25 @@
   }
 }
 
-@keyframes hit-pop {
+@keyframes hit-float {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(0.5rem);
+  }
+  20%,
+  75% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-1rem);
+  }
+}
+
+@keyframes struck {
+  from {
+    filter: brightness(2.4);
+    transform: translateX(calc(var(--toward) * -8px));
   }
 }
 
@@ -1665,6 +1766,20 @@
   .popup {
     animation: hold 1.7s steps(1) both !important;
     animation-delay: 0ms !important;
+  }
+
+  /* The fight still plays turn by turn, with one number at a time standing still. */
+  .hit {
+    --lane: 0rem !important;
+    animation: none !important;
+  }
+
+  .hit[data-latest="false"] {
+    display: none;
+  }
+
+  .fighter[data-acting="true"] .fighter-body {
+    transform: none;
   }
 }
 

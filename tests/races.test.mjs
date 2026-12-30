@@ -171,6 +171,24 @@ describe("parallel requests", { concurrency: false }, () => {
     }
   });
 
+  test("each fight returns the rounds that were saved, once", async () => {
+    // Level 99 keeps level-ups from topping Mental Health back up.
+    const player = await newPlayer({ level: 99, strength: 20, defense: 14, floor_unlocked: 2 });
+    const start = await saved(player);
+    const results = await times(6, () => act(player, "fightBoss", 1));
+    const end = await saved(player);
+    const fights = results.filter((result) => result.ok).map((result) => result.fight);
+    assert.ok(fights.length > 0);
+    // Each fight starts from the Mental Health the one before it left behind.
+    let life = start.profile.life;
+    for (const fight of fights.sort((a, b) => b.playerHp - a.playerHp)) {
+      assert.equal(fight.playerHp, life);
+      life = fight.won ? fight.turns.at(-1).playerHp : 0;
+    }
+    assert.equal(end.profile.life, life);
+    assertNothingLost(start, end, results);
+  });
+
   test("different actions sent together all count", async () => {
     for (let round = 0; round < 15; round += 1) {
       const player = await newPlayer();

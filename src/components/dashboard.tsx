@@ -12,7 +12,7 @@ import { AreaDesk } from "@/components/area-desk";
 import { AreaPantry } from "@/components/area-pantry";
 import { AreaSlack } from "@/components/area-slack";
 import { AreaTraining } from "@/components/area-training";
-import { FightModal } from "@/components/fight-modal";
+import { FightModal, LastFightContext } from "@/components/fight-modal";
 import { Hud } from "@/components/hud";
 import { useLanguage } from "@/components/language-provider";
 import { LockBanner } from "@/components/lock-banner";
@@ -44,6 +44,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
     feedback: null,
   });
   const [fight, setFight] = useState<{ id: ActionId; result: ActionResult } | null>(null);
+  const [fightOpen, setFightOpen] = useState<"live" | "review" | null>(null);
   // Holds the bars and memos at their pre-fight values so the playback is not spoiled.
   const [held, setHeld] = useState<GameSnapshot | null>(null);
   const [levelUp, setLevelUp] = useState<ActionEffects["levelUp"] | null>(null);
@@ -65,7 +66,6 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
   function settle(id: ActionId, result: ActionResult) {
     nonce.current += 1;
     setHeld(null);
-    setFight(null);
     setState({
       activeId: id,
       phase: "cooldown",
@@ -90,16 +90,23 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
       } catch (error) {
         result = { ok: false, message: toErrorMessage(error) };
       }
-      if (result.fight) setFight({ id, result });
-      else settle(id, result);
+      if (result.fight) {
+        setFight({ id, result });
+        setFightOpen("live");
+      } else settle(id, result);
     });
   };
 
   const context = { state, run };
   const View = AREA_VIEWS[tab];
+  const fightFloor = fight?.result.fight?.floor ?? null;
   const fightBoss = useMemo(
-    () => snapshot.bosses.find((boss) => boss.floor === fight?.result.fight?.floor),
-    [snapshot.bosses, fight],
+    () => snapshot.bosses.find((boss) => boss.floor === fightFloor),
+    [snapshot.bosses, fightFloor],
+  );
+  const lastFight = useMemo(
+    () => ({ floor: fightFloor, open: () => setFightOpen("review") }),
+    [fightFloor],
   );
 
   return (
@@ -129,7 +136,9 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
               </p>
             )}
             <LockBanner game={game} />
-            <View key={tab} game={game} />
+            <LastFightContext.Provider value={lastFight}>
+              <View key={tab} game={game} />
+            </LastFightContext.Provider>
           </main>
           <StatusRail game={game} area={tab} />
         </div>
@@ -145,12 +154,17 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
           </div>
         ) : null}
       </div>
-      {fight?.result.fight ? (
+      {fightOpen && fight?.result.fight ? (
         <FightModal
+          key={fightOpen}
           fight={fight.result.fight}
           result={fight.result}
           bossLabel={fightBoss ? bossName(lang, fightBoss) : ""}
-          onClose={() => settle(fight.id, fight.result)}
+          review={fightOpen === "review"}
+          onClose={() => {
+            setFightOpen(null);
+            if (fightOpen === "live") settle(fight.id, fight.result);
+          }}
         />
       ) : null}
     </ActionContext.Provider>

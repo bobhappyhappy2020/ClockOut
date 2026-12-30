@@ -4,6 +4,8 @@ Satirical pixel-art persistent browser RPG. Next.js App Router, Tailwind, and Su
 
 The click loop (crimes, training, shop, boss fights) runs in Next.js Server Actions. The client never decides cash, bars, XP, inventory, timers, or fight results.
 
+A boss fight is decided and saved before the player sees it. The action returns every turn, and `src/components/fight-modal.tsx` replays them; `src/lib/fight-replay.ts` holds the timing. Skipping, reloading or closing the tab changes nothing. The rounds stay readable from the boss card until the next fight or a reload.
+
 ## Local setup
 
 1. Create a Supabase project.
