@@ -27,6 +27,7 @@ grant usage, select on all sequences in schema public to service_role;
 --    drinks_today, drinks_day: the daily limit on Coffee and Bubble Tea.
 --    boss_wins: how often each floor was beaten.
 --    drop_misses: wins since each piece of gear last dropped, by item id.
+--    payout_day: the last day the Golden Parachute paid out.
 
 alter table public.profiles
   add column if not exists life_updated_at timestamptz not null default now(),
@@ -36,7 +37,8 @@ alter table public.profiles
   add column if not exists drinks_today integer not null default 0,
   add column if not exists drinks_day date,
   add column if not exists boss_wins jsonb not null default '{}',
-  add column if not exists drop_misses jsonb not null default '{}';
+  add column if not exists drop_misses jsonb not null default '{}',
+  add column if not exists payout_day date;
 
 -- Levels now cost more XP each, so totals can outgrow an integer.
 alter table public.profiles alter column xp type bigint;
@@ -47,7 +49,8 @@ alter table public.bosses
   add column if not exists wait_minutes integer not null default 0,
   add column if not exists suggested_level integer not null default 1,
   add column if not exists suggested_training integer not null default 0,
-  add column if not exists signature jsonb;
+  add column if not exists signature jsonb,
+  add column if not exists crit numeric not null default 0;
 
 -- Adding a floor should only take a new row.
 alter table public.bosses
@@ -164,6 +167,7 @@ begin
     drinks_day = n.drinks_day,
     boss_wins = n.boss_wins,
     drop_misses = n.drop_misses,
+    payout_day = n.payout_day,
     updated_at = now()
   where id = p_user;
 
@@ -211,11 +215,7 @@ as $$
     cross join public.bosses as f
     where (p_user is null or q.id = p_user)
       and coalesce((q.boss_wins ->> f.floor::text)::integer, 0) = 0
-      and (
-        f.floor < q.floor_unlocked
-        -- The top floor has no next floor to unlock. Its title is the proof.
-        or q.job_title = f.job_title
-      )
+      and f.floor < q.floor_unlocked
     group by q.id
   ) as missing
   where p.id = missing.id;
@@ -302,16 +302,21 @@ from (values
 ) as v (floor, hp, strength, defense, speed, dexterity, repeat_cash_reward, repeat_xp_reward, wait_minutes)
 where b.floor = v.floor and b.wait_minutes = 0 and b.repeat_xp_reward = 0;
 
--- 6. Names for the first four bosses, and what every boss does besides hitting.
+-- 6. Names for the first five bosses, and what each does besides hitting. The CEO
+--    is about to move up, so Floor 5 stops giving away his title.
 
 update public.bosses as b set name = v.name, name_zh = v.name_zh
 from (values
   (1, 'Floor 1 Senior', 'The Micro-managing Senior', '老油条前辈'),
   (2, 'Floor 2 Manager', 'The Blame-Shifting Team Lead', '甩锅组长'),
   (3, 'Floor 3 Director', 'The "Family" HR Gatekeeper', '画饼HR'),
-  (4, 'Floor 4 VP', 'The PowerPoint Architect', 'PPT部门主管')
+  (4, 'Floor 4 VP', 'The PowerPoint Architect', 'PPT部门主管'),
+  (5, 'Floor 5 CEO', 'The KPI Enforcer (Ops Manager)', 'KPI杀手')
 ) as v (floor, old_name, name, name_zh)
 where b.floor = v.floor and b.name = v.old_name;
+
+update public.bosses set job_title = 'Senior Manager 高级经理'
+where floor = 5 and job_title = 'Clock-Out Legend 准点下班传说';
 
 update public.bosses as b set
   suggested_level = v.suggested_level,
@@ -368,8 +373,75 @@ on conflict (id) do nothing;
 update public.items set sold = false, replaced_by = 13 where id = 8;
 update public.items set sold = false, replaced_by = 18 where id = 10;
 
--- 8. Wins from before they were counted, then the new version for owners of the
---    old keyboard or headphones who have already beaten Floor 4 or 5.
+-- 8. Floors 6 to 10 and their gear. Until the new game is deployed, the one that
+--    is live must not see them: it cannot draw their gear.
+
+-- The game reads the catalog as the server. Servers from before Floor 6 read it
+-- as the player, and cannot show anything newer than Floor 5.
+drop policy if exists "items are readable" on public.items;
+create policy "items are readable"
+  on public.items for select
+  to authenticated
+  using (floor is null or floor <= 5);
+
+drop policy if exists "bosses are readable" on public.bosses;
+create policy "bosses are readable"
+  on public.bosses for select
+  to authenticated
+  using (floor <= 5);
+
+insert into public.bosses (
+  id, floor, name, name_zh, hp, strength, defense, speed, dexterity,
+  cash_reward, xp_reward, job_title, repeat_cash_reward, repeat_xp_reward, wait_minutes,
+  suggested_level, suggested_training, signature, crit
+) values
+  (6, 6, 'The Finance Claim Rejector', '财务铁公鸡', 1400, 270, 240, 150, 150, 1000, 900, 'Director 总监', 260, 125, 180,
+   17, 1340, '{"chance": 0.25, "type": null, "damage": 0.1, "steal": {"share": 0.01, "max": 300, "fight": 900}}', 0.1),
+  (7, 7, 'The "Urgent" Client', '夺命甲方', 1900, 360, 320, 210, 210, 1300, 1200, 'Senior Director 高级总监', 290, 135, 180,
+   22, 1850, '{"chance": 0.25, "type": "after-hours", "damage": 0.16, "daze": true}', 0.1),
+  (8, 8, 'The Regional VP (The Ghost)', '画大饼副总', 2700, 510, 460, 300, 300, 1700, 1500, 'Vice President 副总裁', 320, 145, 180,
+   28, 2650, '{"chance": 0.25, "type": null, "damage": 0.08, "bleed": 3}', 0.1),
+  (9, 9, 'The AI Evangelist / CTO', 'AI裁员官', 3500, 660, 600, 380, 380, 2200, 2000, 'Chief Slacking Officer 首席摸鱼官', 350, 155, 180,
+   34, 3550, '{"chance": 0.25, "type": null, "damage": 0.2}', 0.1),
+  (10, 10, 'The CEO & Board of Directors', '董事长', 4500, 830, 760, 480, 480, 4000, 3000, 'Clock-Out Legend 准点下班传说', 400, 170, 180,
+   41, 4800, '{"chance": 0.3, "type": "after-hours", "damage": 0.06, "minions": 3}', 0.1)
+on conflict (id) do nothing;
+
+-- Legendary and Mythic gear only drops. Its price is what it counts as worth.
+insert into public.items (
+  id, slug, name, name_zh, kind, price, description,
+  str_bonus, def_bonus, spd_bonus, dex_bonus, floor, rarity, effects, sold
+) values
+  (19, 'last-email', '"As Per My Last Email"', '如我上封邮件所述', 'weapon', 12000,
+   'Attached again for your convenience.', 60, 0, 0, 20, 6, 'rare', '{"pierce": 0.3}', true),
+  (20, 'voice-note', '20-Line Voice Note', '60秒职场方阵语音', 'weapon', 30000,
+   'Twenty of them in a row. Nobody recovers from that.', 95, 0, 0, 25, 7, 'epic', '{"stun": 0.15}', true),
+  (21, 'resignation-letter', 'The Resignation Letter', '离职信草稿', 'weapon', 50000,
+   'Still a draft. They do not know that.', 130, 0, 0, 30, 8, 'epic', '{"soften": 0.15}', true),
+  (22, 'delete-database', 'The "Delete Production DB" Button', '删库跑路按钮', 'weapon', 100000,
+   'Are you sure? Yes. Are you really sure?', 240, 0, 0, 30, 9, 'legendary', '{"detention": 0.05}', false),
+  (23, 'labor-law', 'The Labor Law Booklet', '劳动法护体', 'weapon', 200000,
+   'Page 12 is highlighted.', 220, 0, 0, 60, 10, 'mythic', '{"true_damage": [3, 8, 10]}', false),
+  (24, 'privacy-filter', 'Cardboard Privacy Filter', '防窥膜', 'armor', 12000,
+   'Cut from a delivery box. Nobody has seen your screen since.', 0, 90, 0, 0, 6, 'rare', '{}', true),
+  (25, 'auto-reply', '"I''m on MC Today" Auto-Reply', '病假自动回复', 'armor', 30000,
+   'Replies to every ping within one second.', 0, 130, 20, 0, 7, 'epic', '{"reflect": 0.15}', true),
+  (26, 'dummy-laptop', 'A Second Dummy Laptop', '摸鱼备用机', 'armor', 50000,
+   'One screen for work. One for you.', 0, 160, 50, 0, 8, 'epic', '{"no_crit": true}', true),
+  (27, 'basement-carpark', '"Unreachable in Basement Carpark"', '地下车库没信号', 'armor', 100000,
+   'Level B4. No bars, no pings, no problem.', 0, 230, 40, 0, 9, 'legendary', '{"block": ["after-hours"]}', false),
+  (28, 'golden-parachute', 'The Golden Parachute', 'N+1 赔偿协议', 'armor', 200000,
+   'Falling has never paid this well.', 0, 240, 40, 0, 10, 'mythic', '{"revive": 0.3, "payout": 500}', false)
+on conflict (id) do nothing;
+
+-- 9. Whoever beat the CEO while he was on Floor 5 has beaten that floor. They keep
+--    their title and go on to Floor 6. Then wins from before they were counted,
+--    and the new version for owners of the old keyboard or headphones who have
+--    already beaten Floor 4 or 5.
+
+update public.profiles set floor_unlocked = 6
+where floor_unlocked = 5
+  and (boss_wins -> '5' is not null or job_title = 'Clock-Out Legend 准点下班传说');
 
 select public.record_beaten_floors(null);
 

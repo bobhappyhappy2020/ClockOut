@@ -7,7 +7,7 @@ import { PixelIcon } from "@/components/pixel-icons";
 import { SettingsButton } from "@/components/settings-modal";
 import type { MessageKey } from "@/i18n/message";
 
-const LINEUP = ["avatar", "boss-1", "boss-2", "boss-3", "boss-4", "boss-5"] as const;
+const LINEUP = ["avatar", "boss-1", "boss-3", "boss-5", "boss-7", "boss-10"] as const;
 
 export type LoginNotice = { key: MessageKey; outcome: "caught" | "error" };
 

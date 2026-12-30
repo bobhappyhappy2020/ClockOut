@@ -2,7 +2,7 @@ import type { Message } from "@/i18n/message";
 
 export type ItemKind = "consumable" | "weapon" | "armor";
 
-export type Rarity = "common" | "uncommon" | "rare";
+export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
 
 /** What armor blocks. See `SIGNATURES`. */
 export type SignatureType = "call" | "gossip" | "after-hours";
@@ -25,6 +25,14 @@ export type Signature = {
   weaken?: number;
   /** Happy lost, once per fight. */
   happy?: number;
+  /** Share of the player's cash each use takes, at most `max` at a time and `fight` in total. A win gives it back. */
+  steal?: { share: number; max: number; fight: number };
+  /** The player's next turn is skipped, does half damage, or is normal. */
+  daze?: boolean;
+  /** `damage` comes at the start of this many of the player's turns, not at once. */
+  bleed?: number;
+  /** A boss from Floor 1 up to this one uses its signature too. Then this boss still hits. */
+  minions?: number;
 };
 
 /** `items.effects`. Chances and shares are from 0 to 1. */
@@ -47,6 +55,24 @@ export type GearEffects = {
   camo?: number;
   /** Signatures that do nothing at all. */
   block?: SignatureType[];
+  /** Share of the boss's DEF that does not count. */
+  pierce?: number;
+  /** Floors whose boss has no DEF at all against this. */
+  true_damage?: number[];
+  /** Chance that a hit costs the boss its next turn. */
+  stun?: number;
+  /** Taken off the damage of the boss's normal hits. */
+  soften?: number;
+  /** Chance of HR Detention after every fight. */
+  detention?: number;
+  /** Share of an after-hours signature that hits the boss too, measured against its own HP. */
+  reflect?: number;
+  /** Bosses never hit critically. */
+  no_crit?: boolean;
+  /** Once per fight, the player comes back with this share of maximum Mental Health. */
+  revive?: number;
+  /** Cash for coming back, once per game day. */
+  payout?: number;
 };
 
 export type Item = {
@@ -99,6 +125,8 @@ export type Boss = {
   suggested_level: number;
   suggested_training: number;
   signature: Signature | null;
+  /** Chance that a normal hit is critical. */
+  crit: number;
 };
 
 export type Profile = {
@@ -144,6 +172,8 @@ export type Profile = {
   boss_wins: Record<string, number>;
   /** Wins since each piece of gear last dropped, by item id. */
   drop_misses: Record<string, number>;
+  /** The last game day that gear paid for coming back in a fight. */
+  payout_day: string | null;
 };
 
 export type InventoryRow = {
@@ -228,10 +258,19 @@ export type FightWord =
   | "stunned"
   | "fooled"
   | "blocked"
-  | "slides";
+  | "slides"
+  | "half"
+  | "reflected"
+  | "revived";
 
 /** What is still active after a turn, and for how many turns. */
-export type FightStatus = { stunned?: number; bounce?: number; weak?: number; bleed?: number };
+export type FightStatus = {
+  stunned?: number;
+  bounce?: number;
+  dazed?: number;
+  weak?: number;
+  bleed?: number;
+};
 
 /** One step of the replay: a hit, a miss, or something that happens in between. */
 export type FightTurn = {
@@ -241,9 +280,9 @@ export type FightTurn = {
   /** null when nothing was hit. */
   damage: number | null;
   word?: FightWord;
-  /** The boss used its signature attack. */
-  signature?: boolean;
-  /** Mental Health the player got back from this hit. */
+  /** A signature attack: the floor of the boss it belongs to. */
+  signature?: number;
+  /** Mental Health the player got back. */
   heal?: number;
   playerHp: number;
   bossHp: number;

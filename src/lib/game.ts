@@ -14,7 +14,7 @@ import type {
 } from "@/lib/types";
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -119,11 +119,13 @@ export async function loadGameSnapshot(): Promise<
   const now = Date.now();
   const regen = applyRegen(toCurrentCurve(profile as Profile), now);
 
+  // Players may only read part of the catalog. See the policies in schema.sql.
+  const catalog = isServiceRoleConfigured() ? createServiceClient() : supabase;
   const [{ data: items }, { data: inventory }, { data: bosses }, { data: logs }] =
     await Promise.all([
-      supabase.from("items").select("*").order("id"),
+      catalog.from("items").select("*").order("id"),
       supabase.from("player_inventory").select("*").eq("user_id", auth.user.id),
-      supabase.from("bosses").select("*").order("floor"),
+      catalog.from("bosses").select("*").order("floor"),
       supabase
         .from("action_logs")
         .select("*")
@@ -201,14 +203,10 @@ export async function loadMutablePlayer(userId: string): Promise<Player> {
   };
 }
 
-export async function loadBoss(floor: number): Promise<Boss | null> {
-  const { data, error } = await createServiceClient()
-    .from("bosses")
-    .select("*")
-    .eq("floor", floor)
-    .maybeSingle();
+export async function loadBosses(): Promise<Boss[]> {
+  const { data, error } = await createServiceClient().from("bosses").select("*").order("floor");
   if (error) throw dbError(error);
-  return data as Boss | null;
+  return data as Boss[];
 }
 
 export function blockedByStatus({

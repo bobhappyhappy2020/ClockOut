@@ -9,7 +9,13 @@ import { lockReason } from "@/lib/lock-reason";
 import { DropChance, RarityBadge } from "@/components/gear-details";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { type MessageKey, bossName, itemName, jobTitle } from "@/i18n/message";
-import { bossReward, bossWaitMs, hasBeaten, trainedPoints } from "@/lib/bosses";
+import {
+  bossReward,
+  bossWaitMs,
+  hasBeaten,
+  isPromotion,
+  trainedPoints,
+} from "@/lib/bosses";
 import { fightCost } from "@/lib/costs";
 import { describeSignature, percent } from "@/lib/fight-rules";
 import { formatMs } from "@/lib/format-ms";
@@ -117,9 +123,11 @@ export function AreaBoss({ game }: { game: LiveSnapshot }) {
                 <h2 className="card-title">{name}</h2>
               </div>
             </header>
-            <p className="card-blurb">
-              {t("boss.promotes", { job: jobTitle(lang, boss.job_title) })}
-            </p>
+            {cleared || isPromotion(profile, boss, bosses) ? (
+              <p className="card-blurb">
+                {t("boss.promotes", { job: jobTitle(lang, boss.job_title) })}
+              </p>
+            ) : null}
             <dl className="boss-stats">
               {stats.map(([label, value]) => (
                 <div key={label}>

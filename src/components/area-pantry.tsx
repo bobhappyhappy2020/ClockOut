@@ -53,13 +53,15 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     noKey ??
     (!consumable && owned > 0
       ? t("reason.owned")
-      : beat
-        ? t("reason.floor", { n: beat })
-        : profile.level < item.min_level
-          ? t("reason.level", { n: item.min_level })
-          : profile.cash < price
-            ? t("reason.cash", { n: price - profile.cash })
-            : null);
+      : !item.sold
+        ? t("reason.dropOnly")
+        : beat
+          ? t("reason.floor", { n: beat })
+          : profile.level < item.min_level
+            ? t("reason.level", { n: item.min_level })
+            : profile.cash < price
+              ? t("reason.cash", { n: price - profile.cash })
+              : null);
   const useReason =
     noKey ??
     (owned < 1
@@ -74,7 +76,7 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
   const equipReason =
     noKey ??
     (owned < 1
-      ? t("reason.buyFirst")
+      ? t(item.sold ? "reason.buyFirst" : "reason.dropOnly")
       : equipped
         ? t("reason.equipped")
         : beat
@@ -170,8 +172,11 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
 export function AreaPantry({ game }: { game: LiveSnapshot }) {
   const { t } = useLanguage();
   const snacks = game.items.filter((item) => item.kind === "consumable");
+  const owned = (id: number) =>
+    game.inventory.some((row) => row.item_id === id && row.quantity > 0);
   const gear = game.items
-    .filter((item) => item.sold || game.inventory.some((row) => row.item_id === item.id && row.quantity > 0))
+    // Gear without a floor is old. Only the players who still have it see it.
+    .filter((item) => item.floor !== null || owned(item.id))
     .sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0));
   return (
     <div className="grid grid-cols-1 gap-5">

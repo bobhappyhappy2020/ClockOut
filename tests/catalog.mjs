@@ -46,7 +46,7 @@ export function changesTo(table, sql) {
   for (const [text] of sql.replace(/^--.*\n/gm, "").matchAll(statements)) {
     const inserted = text.match(/^insert into \S+ \((.*?)\) values\n(.*)on conflict/s);
     const joined = text.match(/from \(values\n(.*)\n\) as v \((.*?)\)/s);
-    const single = text.match(/ set\s(.*)where (id|slug) = ('.*?'|\d+)/s);
+    const single = text.match(/ set\s(.*)where (id|slug|floor) = ('.*?'|\d+)/s);
     if (inserted) add(parseRows(inserted[1], inserted[2]), "id");
     else if (joined) add(parseRows(joined[2], joined[1]), "floor");
     else if (single) {
@@ -68,7 +68,7 @@ const DEFAULTS = {
     str_bonus: 0, def_bonus: 0, spd_bonus: 0, dex_bonus: 0,
     min_level: 1, floor: null, rarity: null, effects: {}, sold: true, replaced_by: null,
   },
-  bosses: {},
+  bosses: { crit: 0 },
 };
 
 /** The rows a file leaves in a table that was empty. */

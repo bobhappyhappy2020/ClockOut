@@ -24,6 +24,20 @@ export function bossReward(profile: Profile, boss: Boss): { cash: number; xp: nu
     : { cash: boss.cash_reward, xp: boss.xp_reward };
 }
 
+/**
+ * Whether beating this boss gives a better title. Not for someone who beat the
+ * CEO while he was on Floor 5: they already have his.
+ */
+export function isPromotion(profile: Profile, boss: Boss, bosses: Boss[]): boolean {
+  const giver = bosses.find(({ job_title }) => job_title === profile.job_title);
+  return boss.floor > (giver?.floor ?? 0);
+}
+
+/** The highest floor there is. */
+export function topFloor(bosses: Boss[]): number {
+  return Math.max(...bosses.map(({ floor }) => floor));
+}
+
 /** Time until this boss can be fought again, or 0. */
 export function bossWaitMs(profile: Profile, floor: number, now: number): number {
   const ready = Date.parse(profile.boss_ready_at[floor] ?? "");

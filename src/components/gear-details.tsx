@@ -9,6 +9,9 @@ const RARITY_BADGE: Record<Rarity, string> = {
   common: "",
   uncommon: "badge-mint",
   rare: "badge-blue",
+  epic: "badge-pink",
+  legendary: "badge-yellow",
+  mythic: "badge-mythic",
 };
 
 export function RarityBadge({ rarity }: { rarity: Rarity }) {

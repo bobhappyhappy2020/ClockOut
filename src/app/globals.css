@@ -659,6 +659,11 @@
     background: var(--blue-face);
     color: var(--bg-deep);
   }
+  .badge-mythic {
+    background: linear-gradient(90deg, var(--pink-light), var(--yellow), var(--mint));
+    color: var(--bg-deep);
+  }
+
   /* ------------------------------------------------------------------- hud */
 
   .shell {
@@ -721,6 +726,7 @@
     display: flex;
     grid-column: 1 / -1;
     grid-row: 2;
+    flex-wrap: wrap;
     gap: 0.3rem;
     overflow: hidden;
   }
@@ -742,8 +748,30 @@
   .vitals {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.35rem 1rem;
+    gap: 0.35rem 0.5rem;
     margin-top: 0.5rem;
+  }
+
+  /* Room for "1,000/1,000" beside the name of the bar. */
+  .vitals .bar-label,
+  .fight-bars .bar-label {
+    gap: 0.15rem;
+  }
+
+  @media (max-width: 24rem) {
+    .vitals .bar {
+      gap: 0.25rem;
+    }
+    .vitals .bar-icon {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  @media (max-width: 22rem) {
+    .vitals .bar-icon {
+      display: none;
+    }
   }
 
   .vital {
@@ -1364,11 +1392,11 @@
     gap: 0.25rem 1rem;
   }
 
-  /* A boss has far more HP than a player, so its numbers need more room. */
-  @media (max-width: 24rem) {
-    .fight-bars {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      column-gap: 0.75rem;
+  /* Two numbers like "4,500/4,500" do not fit beside their names here. */
+  @media (max-width: 22rem) {
+    .fight-bars .bar-label {
+      flex-direction: column;
+      align-items: start;
     }
   }
 
@@ -1528,7 +1556,7 @@
     white-space: pre-line;
   }
 
-  /* The player and the five bosses, waiting for the same lift. */
+  /* The player and a few bosses, waiting for the same lift. */
   .lineup {
     display: flex;
     align-items: flex-end;
@@ -1699,7 +1727,6 @@
 
     .vitals {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 1.25rem;
     }
 
     .vital:nth-child(2) .vital-tip {
@@ -1784,6 +1811,10 @@
 
     .hud-top {
       flex-wrap: nowrap;
+    }
+
+    .vitals {
+      gap: 1.25rem;
     }
 
     .office-clock {

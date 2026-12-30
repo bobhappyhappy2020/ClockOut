@@ -16,8 +16,18 @@ registerHooks({
 });
 
 const { resolveFight } = await import("../src/lib/combat.ts");
-const { DROP_RATES, equippedBonuses, equippedEffects, floorToBeat, winLoot, winsUntilSure } =
-  await import("../src/lib/gear.ts");
+const { isPromotion, topFloor } = await import("../src/lib/bosses.ts");
+const { DETENTION_MS } = await import("../src/lib/fight-rules.ts");
+const { gameDay } = await import("../src/lib/game-day.ts");
+const {
+  DROP_RATES,
+  afterFight,
+  equippedBonuses,
+  equippedEffects,
+  floorToBeat,
+  winLoot,
+  winsUntilSure,
+} = await import("../src/lib/gear.ts");
 
 const bySlug = (slug) => ITEMS.find((item) => item.slug === slug);
 const wearing = (weapon, armor) => ({
@@ -26,7 +36,7 @@ const wearing = (weapon, armor) => ({
 });
 
 /** A fight between a player in this gear and a boss, with the dice of one seed. */
-function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dexterity]) {
+function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dexterity], cash = 0) {
   const profile = wearing(weapon, armor);
   const bonus = equippedBonuses(profile, ITEMS);
   setSeed(seed);
@@ -39,36 +49,54 @@ function fight(seed, floor, weapon, armor, life, [strength, defense, speed, dext
       defense: defense + bonus.def,
       speed: speed + bonus.spd,
       dexterity: dexterity + bonus.dex,
+      cash,
       effects: equippedEffects(profile, ITEMS),
     },
     BOSSES[floor - 1],
     rollFloat,
+    BOSSES,
   );
 }
 
 const piece = (kind, floor) => GEAR.find((item) => item.kind === kind && item.floor === floor);
 
 // The balance was worked out in a separate simulator with its own fight code.
-// These are its results, one for every boss, weapon and armor. If a rule or a
-// number changes on purpose, the balance has to be checked again.
+// These are its results: every weapon and every armor against every boss. If a
+// rule or a number changes on purpose, the balance has to be checked again.
 test("every boss and piece of gear fights as the balance was worked out", () => {
   const rows = JSON.parse(readFileSync(new URL("./fixtures/fights.json", import.meta.url), "utf8"));
-  assert.equal(rows.length, 5 * 6 * 6);
-  for (const [seed, floor, w, a, life, str, def, spd, dex, won, hp, happyLost] of rows) {
-    const result = fight(seed, floor, piece("weapon", w), piece("armor", a), life, [str, def, spd, dex]);
-    assert.deepEqual([result.won, result.playerHp, result.happyLost], [won, hp, happyLost], `seed ${seed}`);
+  for (const { floor } of BOSSES) {
+    for (const { kind, floor: tier } of GEAR) {
+      const met = rows.some((row) => row[1] === floor && row[kind === "weapon" ? 2 : 3] === tier);
+      assert.ok(met, `no fight with the Floor ${tier} ${kind} on Floor ${floor}`);
+    }
+  }
+  for (const [seed, floor, w, a, life, cash, str, def, spd, dex, ...expected] of rows) {
+    const result = fight(seed, floor, piece("weapon", w), piece("armor", a), life, [str, def, spd, dex], cash);
+    const { won, playerHp, happyLost, cashLost, revived } = result;
+    assert.deepEqual([won, playerHp, happyLost, cashLost, revived], expected, `seed ${seed}`);
   }
 });
 
 describe("one roll at a time", () => {
-  const plain = { name: "boss", floor: 1, hp: 1000, strength: 40, defense: 10, speed: 1, dexterity: 10, signature: null };
-  const player = { name: "tester", hp: 100, hpMax: 100, strength: 30, defense: 20, speed: 10, dexterity: 1, effects: {} };
+  const plain = { name: "boss", floor: 1, hp: 1000, strength: 40, defense: 10, speed: 1, dexterity: 10, signature: null, crit: 0 };
+  const player = { name: "tester", hp: 100, hpMax: 100, strength: 30, defense: 20, speed: 10, dexterity: 1, cash: 0, effects: {} };
   /** The first turns of a fight in which these numbers are rolled, in this order. */
-  function turns(rolls, { you, boss } = {}) {
-    const dice = [...rolls];
-    const { turns: all } = resolveFight({ ...player, ...you }, { ...plain, ...boss }, () => dice.shift() ?? 0.999);
-    return all.map(({ actor, damage, word }) => [actor, damage, word]);
+  function turns(rolls, setup) {
+    return outcome(rolls, setup).turns.map(({ actor, damage, word }) => [actor, damage, word]);
   }
+  function outcome(rolls, { you, boss } = {}) {
+    const dice = [...rolls];
+    return resolveFight(
+      { ...player, ...you },
+      { ...plain, ...boss },
+      () => dice.shift() ?? 0.999,
+      BOSSES,
+    );
+  }
+  const MISS = 0.999;
+  /** The player hits for STR minus half of DEF, without a crit. */
+  const HIT = [0, 0.2, 0.9];
 
   test("the hit chance is 62%, and 1.5 points more or less for each point of DEX over SPD", () => {
     for (const [dexterity, chance] of [[1, 0.62], [11, 0.77], [500, 0.92]]) {
@@ -97,6 +125,102 @@ describe("one roll at a time", () => {
     const boss = { signature: { chance: 0.2, type: "call", damage: 0.05 } };
     assert.equal(turns([0.999, 0.199], { boss })[1][1], 5);
     assert.equal(turns([0.999, 0.2, 0, 0.2], { boss })[1][1], 30);
+  });
+
+  test("a boss lands a critical hit as often as its row says, unless the laptop is worn", () => {
+    const boss = { crit: 0.1 };
+    assert.deepEqual(turns([MISS, 0, 0.2, 0.099], { boss })[1], ["boss", 45, "crit"]);
+    assert.deepEqual(turns([MISS, 0, 0.2, 0.1], { boss })[1], ["boss", 30, undefined]);
+    const you = { effects: { no_crit: true } };
+    assert.deepEqual(turns([MISS, 0, 0.2, 0], { boss, you })[1], ["boss", 30, undefined]);
+  });
+
+  test("piercing ignores part of DEF, and true damage all of it on the floors it names", () => {
+    const boss = { defense: 100 };
+    const hit = (effects) => turns(HIT, { boss, you: { strength: 100, effects } })[0][1];
+    assert.equal(hit({}), 50);
+    assert.equal(hit({ pierce: 0.3 }), 65);
+    assert.equal(hit({ true_damage: [1, 8] }), 100);
+    assert.equal(hit({ true_damage: [2, 8] }), 50);
+  });
+
+  test("a softened hit does less, but never less than the least a boss does", () => {
+    const you = { effects: { soften: 0.15 } };
+    assert.equal(turns([MISS, 0, 0.2], { you })[1][1], 26);
+    assert.equal(turns([MISS, 0, 0.2], { you: { ...you, defense: 9999 } })[1][1], 3);
+  });
+
+  test("a stunned boss loses one turn, and never two in a row", () => {
+    const you = { effects: { stun: 0.15 } };
+    const [, first, , second] = turns([...HIT, 0.149, ...HIT, 0], { you });
+    assert.deepEqual(first, ["player", null, "stunned"]);
+    assert.equal(second[0], "boss");
+    assert.equal(turns([...HIT, 0.15, 0, 0.2], { you })[1][1], 30);
+  });
+
+  test("the auto-reply sends back a share of after-hours attacks only", () => {
+    const you = { effects: { reflect: 0.15 } };
+    const signature = { chance: 1, type: "after-hours", damage: 0.16 };
+    const attack = turns([MISS], { you, boss: { signature } });
+    assert.deepEqual(attack.slice(1, 3), [["boss", 16, undefined], ["player", 24, "reflected"]]);
+    const other = turns([MISS], { you, boss: { signature: { ...signature, type: "call" } } });
+    assert.ok(other.every(([, , word]) => word !== "reflected"));
+  });
+
+  test("a dazed player loses the turn, does half, or is fine, a third each", () => {
+    const boss = { signature: { chance: 0.25, type: null, damage: 0.16, daze: true } };
+    const next = (rolled) => turns([MISS, 0, rolled, ...HIT], { boss })[2];
+    assert.deepEqual(next(0.33), ["boss", null, "stunned"]);
+    assert.deepEqual(next(0.34), ["player", 13, "half"]);
+    assert.deepEqual(next(0.66), ["player", 13, "half"]);
+    assert.deepEqual(next(0.67), ["player", 25, undefined]);
+  });
+
+  test("bleeding takes its share at the start of each of the player's turns, then stops", () => {
+    const boss = { signature: { chance: 0.25, type: null, damage: 0.08, bleed: 3 } };
+    const all = turns([MISS, 0], { boss, you: { hp: 1000, hpMax: 1000 } });
+    assert.deepEqual(all[1], ["boss", null, undefined]);
+    assert.deepEqual(all.filter(([, , word]) => word === "bleed"), Array(3).fill(["boss", 80, "bleed"]));
+  });
+
+  test("a thief takes a share of the cash, up to a limit for each attack and each fight", () => {
+    const signature = { chance: 1, type: null, damage: 0, steal: { share: 0.01, max: 300, fight: 900 } };
+    const lost = (cash, times) =>
+      outcome(Array(times).fill([MISS, 0]).flat(), {
+        boss: { signature: { ...signature, chance: 0.5 } },
+        you: { cash },
+      }).cashLost;
+    assert.equal(lost(10_000, 1), 100);
+    assert.equal(lost(10_000, 2), 200);
+    assert.equal(lost(1_000_000, 1), 300);
+    assert.equal(lost(1_000_000, 5), 900);
+    assert.equal(lost(0, 5), 0);
+    const boss = { signature, hp: 30 };
+    const won = outcome([MISS, 0, 0, 0.999], { boss, you: { cash: 10_000, strength: 90 } });
+    assert.deepEqual([won.won, won.cashLost], [true, 0]);
+    assert.ok(won.log.some(({ more }) => more?.some(({ key }) => key === "combat.steal")));
+  });
+
+  test("the parachute opens once, and a fight can still be won after it", () => {
+    const you = { hp: 10, effects: { revive: 0.3 } };
+    const lost = outcome([MISS, 0, 0.2, MISS, 0, 0.999], { you });
+    assert.deepEqual([lost.won, lost.revived], [false, true]);
+    assert.deepEqual(
+      lost.turns.filter(({ word }) => word === "revived").map(({ playerHp, heal }) => [playerHp, heal]),
+      [[30, 30]],
+    );
+    const won = outcome([MISS, 0, 0.2, ...HIT], { you, boss: { hp: 20 } });
+    assert.deepEqual([won.won, won.playerHp], [true, 30]);
+  });
+
+  test("the board sends someone from Floors 1 to 3, and still gets its own hit", () => {
+    const { signature } = BOSSES.find((boss) => boss.signature.minions);
+    for (const [rolled, floor] of [[0, 1], [0.34, 2], [0.999, 3]]) {
+      const { turns: all } = outcome([MISS, 0, rolled], { boss: { floor: 10, signature } });
+      assert.deepEqual(all.slice(1, 3).map((turn) => turn.signature), [10, floor]);
+      const after = all.slice(3).find((turn) => turn.actor === "boss" && turn.word !== "stunned");
+      assert.equal(after.signature, undefined);
+    }
   });
 });
 
@@ -129,7 +253,7 @@ describe("fight rules", () => {
   test("a normal hit from a boss always does some damage", () => {
     const [boss] = BOSSES;
     setSeed(1);
-    const tank = { name: "tank", hp: 100, hpMax: 100, strength: 1, defense: 9999, speed: 1, dexterity: 1, effects: {} };
+    const tank = { name: "tank", hp: 100, hpMax: 100, strength: 1, defense: 9999, speed: 1, dexterity: 1, cash: 0, effects: {} };
     const { turns } = resolveFight(tank, boss, rollFloat);
     const hits = turns.filter(({ actor, damage, signature }) => actor === "boss" && damage && !signature);
     assert.ok(hits.length > 3);
@@ -137,14 +261,18 @@ describe("fight rules", () => {
   });
 
   test("the headphones stop calls and gossip, and nothing else", () => {
-    for (const { floor, signature } of BOSSES) {
-      const blocked = bySlug("anc-max").effects.block.includes(signature.type);
+    const { block } = bySlug("anc-max").effects;
+    for (const { floor } of BOSSES) {
       const used = [...fights(floor, { armor: "anc-max" })].flatMap(({ turns }) =>
         turns.filter((turn) => turn.signature),
       );
       assert.ok(used.length > 20, `floor ${floor}`);
-      if (blocked) assert.ok(used.every(({ word, damage }) => word === "blocked" && damage === null));
-      else assert.ok(used.every(({ word }) => word !== "blocked"));
+      for (const { signature, word, damage } of used) {
+        // On the top floor, the attack may come from someone the boss brought along.
+        const blocked = block.includes(BOSSES[signature - 1].signature.type);
+        assert.equal(word === "blocked", blocked);
+        if (blocked) assert.equal(damage, null);
+      }
     }
   });
 
@@ -258,6 +386,52 @@ describe("drops", () => {
       assert.deepEqual(winLoot(elsewhere, ITEMS, owned, 1, never).items, []);
       assert.equal(elsewhere[slot], old.id);
     }
+  });
+});
+
+describe("after the fight", () => {
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  const player = (changes) => ({ cash: 100, payout_day: null, jail_until: null, ...changes });
+
+  test("the parachute pays once a game day, and only when it opened", () => {
+    const { effects } = bySlug("golden-parachute");
+    const profile = player();
+    assert.deepEqual(afterFight(profile, effects, false, now, () => 0), []);
+    assert.deepEqual([profile.cash, profile.payout_day], [100, null]);
+    const [note] = afterFight(profile, effects, true, now, () => 0);
+    assert.deepEqual(note, { key: "log.gear.payout", params: { cash: effects.payout } });
+    assert.deepEqual([profile.cash, profile.payout_day], [100 + effects.payout, gameDay(now)]);
+    assert.deepEqual(afterFight(profile, effects, true, now + 60_000, () => 0), []);
+    assert.equal(afterFight(profile, effects, true, now + 24 * 3_600_000, () => 0).length, 1);
+    assert.equal(profile.cash, 100 + 2 * effects.payout);
+  });
+
+  test("the delete button sometimes ends in HR Detention", () => {
+    const { effects } = bySlug("delete-database");
+    const profile = player();
+    assert.deepEqual(afterFight(profile, effects, false, now, () => effects.detention), []);
+    assert.equal(profile.jail_until, null);
+    const [note] = afterFight(profile, effects, false, now, () => effects.detention - 0.001);
+    assert.equal(note.key, "log.gear.detention");
+    assert.equal(Date.parse(profile.jail_until), now + DETENTION_MS);
+  });
+});
+
+describe("job titles", () => {
+  const promoted = (job_title, floor) => isPromotion({ job_title }, BOSSES[floor - 1], BOSSES);
+
+  test("each floor gives a better one than the last", () => {
+    assert.equal(topFloor(BOSSES), BOSSES.length);
+    assert.equal(new Set(BOSSES.map((boss) => boss.job_title)).size, BOSSES.length);
+    assert.ok(promoted("Junior Executive", 1));
+    for (const { floor, job_title } of BOSSES.slice(0, -1)) {
+      assert.ok(promoted(job_title, floor + 1));
+      assert.ok(!promoted(job_title, floor));
+    }
+  });
+
+  test("nobody who already beat the CEO is demoted", () => {
+    for (const { floor } of BOSSES) assert.ok(!promoted(BOSSES.at(-1).job_title, floor));
   });
 });
 
