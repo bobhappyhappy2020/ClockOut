@@ -21,6 +21,7 @@ import {
 } from "@/lib/game";
 import {
   type Lockout,
+  addMorale,
   applyItem,
   escapeItem,
   isLockout,
@@ -293,17 +294,12 @@ export async function buyItem(itemId: number): Promise<ActionResult> {
     }
 
     profile.cash -= item.price;
-    const more: Message[] = [];
-    if (item.slug === "desk-gadgets") {
-      profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
-      more.push({ key: "log.shop.morale", params: { n: item.happy_delta } });
-    }
 
     const { params, refs } = namedItem(item);
     return {
       kind: "shop",
       success: true,
-      message: { key: "log.shop.buy", params: { ...params, price: item.price }, refs, more },
+      message: { key: "log.shop.buy", params: { ...params, price: item.price }, refs },
       item: { id: item.id, delta: 1 },
     };
   });
@@ -318,12 +314,12 @@ export async function consumeItem(itemId: number): Promise<ActionResult> {
     if (item.clears_hospital && !hospitalActive) return refuse("err.mcOnly");
     if (item.clears_jail && !jailActive) return refuse("err.pillOnly");
 
-    applyItem(profile, item);
+    const more = applyItem(profile, item);
 
     return {
       kind: "item",
       success: true,
-      message: { key: "log.item.use", ...namedItem(item) },
+      message: { key: "log.item.use", ...namedItem(item), more },
       item: { id: item.id, delta: -1 },
     };
   });
@@ -367,8 +363,8 @@ export async function takeBathroomBreak(): Promise<ActionResult> {
       return refuse("err.stall");
     }
 
-    profile.happy = clamp(profile.happy + 20, 0, profile.happy_max);
+    const gained = addMorale(profile, 20);
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();
-    return { kind: "break", success: true, message: { key: "log.break" } };
+    return { kind: "break", success: true, message: { key: "log.breakTaken", more: [gained] } };
   });
 }

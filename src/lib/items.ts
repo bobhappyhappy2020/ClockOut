@@ -22,8 +22,15 @@ export function purchaseRefusal(profile: Profile, item: Item): Message | null {
   return profile.cash < item.price ? { key: "err.cash" } : null;
 }
 
-/** What using one of these does to the player. */
-export function applyItem(profile: Profile, item: Item): void {
+/** Adds Morale up to the player's maximum. The memo reports what was really added. */
+export function addMorale(profile: Profile, amount: number): Message {
+  const before = profile.happy;
+  profile.happy = clamp(before + amount, 0, profile.happy_max);
+  return { key: "log.shop.morale", params: { n: profile.happy - before } };
+}
+
+/** What using one of these does to the player. Returns what the memo should add. */
+export function applyItem(profile: Profile, item: Item): Message[] {
   if (item.clears_hospital) {
     profile.hospital_until = null;
     profile.life = profile.life_max;
@@ -31,8 +38,9 @@ export function applyItem(profile: Profile, item: Item): void {
   if (item.clears_jail) profile.jail_until = null;
 
   profile.energy = clamp(profile.energy + item.energy_delta, 0, profile.energy_max);
-  profile.happy = clamp(profile.happy + item.happy_delta, 0, profile.happy_max);
+  const more = item.happy_delta ? [addMorale(profile, item.happy_delta)] : [];
   profile.life = clamp(profile.life + item.life_delta, 0, profile.life_max);
+  return more;
 }
 
 /** Fake MC for the ward, Efficient Pill for detention. */
@@ -63,11 +71,11 @@ export function planEscape(
     return { refused: { key: "err.lockoutOver" }, over: true };
   }
 
-  const more: Message[] = [{ key: `log.escape.${lockout}` }];
+  const released: Message = { key: `log.escape.${lockout}` };
   const { params, refs } = namedItem(item);
 
   if (owned > 0) {
-    applyItem(profile, item);
+    const more = [released, ...applyItem(profile, item)];
     return {
       message: { key: "log.escape.owned", params, refs, more },
       item: { id: item.id, delta: -1 },
@@ -78,7 +86,7 @@ export function planEscape(
   if (refused) return { refused };
 
   profile.cash -= item.price;
-  applyItem(profile, item);
+  const more = [released, ...applyItem(profile, item)];
   // Bought and used at once, so the inventory does not change.
   return {
     message: { key: "log.escape.bought", params: { ...params, price: item.price }, refs, more },

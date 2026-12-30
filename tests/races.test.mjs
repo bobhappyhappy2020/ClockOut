@@ -19,6 +19,7 @@ for (const url of [APP, API]) {
 }
 
 const COFFEE = 1;
+const DESK_GADGETS = 4;
 const FAKE_MC = 5;
 const PILL = 6;
 const STAPLER = 7;
@@ -284,6 +285,63 @@ for (const { lockout, item, price } of ESCAPES) {
     });
   });
 }
+
+describe("Morale", () => {
+  const gain = (result) =>
+    result.message.more?.find((part) => part.key === "log.shop.morale")?.params.n;
+
+  test("Desk Gadgets give one boost, when used", async () => {
+    const player = await newPlayer({ cash: 80, happy: 10 });
+    const bought = await act(player, "buyItem", DESK_GADGETS);
+    const owned = await saved(player);
+    assert.equal(owned.profile.cash, 0);
+    assert.equal(owned.profile.happy, 10);
+    assert.equal(owned.items[DESK_GADGETS], 1);
+    assert.equal(gain(bought), undefined);
+
+    const used = await act(player, "consumeItem", DESK_GADGETS);
+    const end = await saved(player);
+    assert.equal(end.profile.happy, 80);
+    assert.equal(end.items[DESK_GADGETS], 0);
+    assert.equal(gain(used), 70);
+  });
+
+  test("memos report what the maximum left room for", async () => {
+    for (const [happy, item, rest] of [
+      [80, 20, 20],
+      [100, 0, 0],
+      [95, 5, 5],
+      [30, 70, 20],
+    ]) {
+      const player = await newPlayer({ cash: 80, happy });
+      await act(player, "buyItem", DESK_GADGETS);
+      assert.equal(gain(await act(player, "consumeItem", DESK_GADGETS)), item);
+      assert.equal((await saved(player)).profile.happy, 100);
+
+      const tired = await newPlayer({ happy });
+      assert.equal(gain(await act(tired, "takeBathroomBreak")), rest);
+      assert.equal((await saved(tired)).profile.happy, happy + rest);
+    }
+  });
+
+  test("older memos stay readable", async () => {
+    const player = await newPlayer();
+    const old = [
+      '{"key":"log.shop.buy","params":{"item":"Desk Gadgets","price":80},"refs":{"item":"item.desk-gadgets.name"},"more":[{"key":"log.shop.morale","params":{"n":35}}]}',
+      "Bought Desk Gadgets (桌面小物) for $75. Morale +35.",
+      '{"key":"log.break"}',
+    ];
+    check(
+      await admin
+        .from("action_logs")
+        .insert(old.map((message) => ({ user_id: player.id, kind: "shop", message }))),
+    );
+    const page = await (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
+    assert.match(page, />Bought Desk Gadgets for \$80\. Morale \+35\.</);
+    assert.match(page, />Bought Desk Gadgets for \$75\. Morale \+35\.</);
+    assert.match(page, />Long bathroom break\. Scrolled in peace\. Morale \+20\.</);
+  });
+});
 
 describe("saving", () => {
   const commit = (client, player, changes = {}) =>
