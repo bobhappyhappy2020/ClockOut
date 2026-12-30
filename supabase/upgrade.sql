@@ -1,9 +1,9 @@
 -- CLOCK OUT: brings an existing database up to date with schema.sql.
 -- Paste the whole file into the Supabase SQL editor and run it once.
 --
--- Run it BEFORE deploying the code that needs it. It only adds things, so the
--- code that is already live keeps working. It is safe to run again, and if any
--- part fails, nothing is changed.
+-- Run it BEFORE deploying the code that needs it. The code that is already live
+-- keeps working. It is safe to run again, and if any part fails, nothing is
+-- changed.
 
 begin;
 
@@ -133,6 +133,11 @@ revoke execute on function public.commit_action(uuid, bigint, jsonb, integer, in
 revoke execute on function public.bump_profile_version() from public, anon, authenticated;
 grant execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   to service_role;
+
+-- 4. Desk Gadgets: one +70 Morale boost when used, instead of +35 when bought
+--    and +35 when used. schema.sql never changes items that already exist.
+
+update public.items set happy_delta = 70 where slug = 'desk-gadgets';
 
 -- Make the Data API notice the new columns and function right away.
 notify pgrst, 'reload schema';

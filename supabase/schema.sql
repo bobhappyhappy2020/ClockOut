@@ -311,7 +311,7 @@ insert into public.items (
    0, 22, 0, false, false, 0, 0, 0, 0, 1),
   (4, 'desk-gadgets', 'Desk Gadgets', '桌面小物', 'consumable', 80,
    'A tiny plant and a RGB mousepad. Work-life balance in plastic form.',
-   0, 35, 0, false, false, 0, 0, 0, 0, 1),
+   0, 70, 0, false, false, 0, 0, 0, 0, 1),
   (5, 'fake-mc', 'Fake MC', '假病假单', 'consumable', 120,
    'A suspiciously neat medical certificate. Ends Burnout Ward early.',
    0, 0, 0, true, false, 0, 0, 0, 0, 1),

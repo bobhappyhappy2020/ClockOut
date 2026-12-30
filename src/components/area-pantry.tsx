@@ -21,7 +21,6 @@ function ItemCard({ item, game }: { item: Item; game: LiveSnapshot }) {
     item.energy_delta ? t("shop.effect.energy", { n: item.energy_delta }) : null,
     item.happy_delta ? t("shop.effect.happy", { n: item.happy_delta }) : null,
     item.life_delta ? t("shop.effect.life", { n: item.life_delta }) : null,
-    item.slug === "desk-gadgets" ? t("shop.effect.onBuy", { n: item.happy_delta }) : null,
     item.clears_hospital ? t("shop.effect.hospital") : null,
     item.clears_jail ? t("shop.effect.jail") : null,
     item.str_bonus ? `${t("stat.strength.abbr")} +${item.str_bonus}` : null,
