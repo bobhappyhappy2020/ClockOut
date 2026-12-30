@@ -1366,7 +1366,7 @@
     display: grid;
     align-content: start;
     gap: 0.25rem;
-    height: 9.5rem;
+    height: clamp(4.5rem, 100dvh - 35.5rem, 9.5rem);
     overflow-y: auto;
     margin-top: 0.5rem;
     border-radius: 6px;
