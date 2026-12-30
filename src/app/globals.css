@@ -635,23 +635,19 @@
     white-space: nowrap;
   }
 
-  .badge-pink,
-  .badge-tier[data-tier="4"] {
+  .badge-pink {
     background: var(--pink);
     color: var(--ink-on-pink);
   }
-  .badge-yellow,
-  .badge-tier[data-tier="3"] {
+  .badge-yellow {
     background: var(--yellow);
     color: var(--bg-deep);
   }
-  .badge-mint,
-  .badge-tier[data-tier="1"] {
+  .badge-mint {
     background: var(--mint);
     color: var(--bg-deep);
   }
-  .badge-blue,
-  .badge-tier[data-tier="2"] {
+  .badge-blue {
     background: var(--blue-face);
     color: var(--bg-deep);
   }
@@ -970,8 +966,89 @@
     --edge: var(--yellow);
   }
 
-  .boss-card[data-locked="true"] .sprite-tile svg {
+  .boss-card[data-locked="true"] .sprite-tile svg,
+  .crime-card[data-locked="true"] .sprite-tile svg {
     filter: brightness(0) invert(38%) sepia(20%) saturate(900%) hue-rotate(150deg);
+  }
+
+  .tier {
+    --tone: var(--mint);
+    display: grid;
+    gap: 1rem;
+  }
+
+  .tier[data-tier="mid"] {
+    --tone: var(--yellow);
+  }
+  .tier[data-tier="high"] {
+    --tone: var(--pink-light);
+  }
+
+  .tier-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    border-radius: 4px;
+    border-left: 6px solid var(--tone);
+    background: var(--bg-deep);
+    padding: 0.5rem 0.75rem;
+  }
+
+  .tier-header h2 {
+    color: var(--tone);
+    font-size: 1.125rem;
+  }
+
+  .tier-header p {
+    color: #c3d8df;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .tier .card-grid {
+    gap: 1.25rem;
+  }
+
+  .crime-card {
+    gap: 0.6rem;
+    padding: 0.85rem;
+  }
+
+  .crime-card .card-blurb {
+    margin-top: 0.15rem;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    text-wrap: pretty;
+  }
+
+  /* The button sits beside the risk, and drops below it on very narrow phones. */
+  .crime-go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .crime-go > p {
+    flex: 999 1 9.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  .crime-go > .action-slot {
+    flex: 1 0 8.5rem;
+  }
+
+  .crime-card .card-actions {
+    padding-top: 0;
+  }
+
+  .crime-card[data-locked="true"] {
+    --card: #0a4356;
+    --card-hi: #125a72;
+    justify-content: center;
   }
 
   .lock-banner {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, describe, test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
+import { CRIMES } from "../src/lib/crimes.ts";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -90,6 +91,14 @@ const times = (n, run) => Promise.all(Array.from({ length: n }, (_, index) => ru
 const total = (results, field) =>
   results.reduce((sum, result) => sum + (result.effects?.[field] ?? 0), 0);
 
+/** What a player has after levelling up normally, with full Audacity. */
+const atLevel = (level) => ({
+  level,
+  xp: (level - 1) * 80,
+  nerve: 14 + level,
+  nerve_max: 14 + level,
+});
+
 /** Everything the player was told must be exactly what was saved. */
 function assertNothingLost(start, end, results) {
   for (const field of ["cash", "xp", "energy", "nerve", "happy", "life"]) {
@@ -135,9 +144,9 @@ describe("parallel requests", { concurrency: false }, () => {
   test("detention is never erased", async () => {
     let jailed = 0;
     for (let round = 0; round < 60 && jailed < 8; round += 1) {
-      const player = await newPlayer();
+      const player = await newPlayer(atLevel(15));
       const [risky] = await times(4, (index) =>
-        act(player, "commitCrime", index ? "fake-busy" : "reply-all-roast"),
+        act(player, "commitCrime", index ? "fake-busy" : "drop-production"),
       );
       if (!risky.effects?.jailed) continue;
       jailed += 1;
@@ -148,11 +157,11 @@ describe("parallel requests", { concurrency: false }, () => {
 
   test("a free equip does not undo a crime", async () => {
     for (let round = 0; round < 15; round += 1) {
-      const player = await newPlayer({ nerve: 8 });
+      const player = await newPlayer({ ...atLevel(9), nerve: 8 });
       await act(player, "buyItem", STAPLER);
       const start = await saved(player);
       const results = await Promise.all([
-        act(player, "commitCrime", "reply-all-roast"),
+        act(player, "commitCrime", "shift-blame"),
         act(player, "equipItem", STAPLER),
       ]);
       const end = await saved(player);
@@ -340,6 +349,92 @@ describe("Morale", () => {
     assert.match(page, />Bought Desk Gadgets for \$80\. Morale \+35\.</);
     assert.match(page, />Bought Desk Gadgets for \$75\. Morale \+35\.</);
     assert.match(page, />Long bathroom break\. Scrolled in peace\. Morale \+20\.</);
+  });
+});
+
+describe("Slack Off", () => {
+  test("a locked action is refused and nothing is saved", async () => {
+    for (const crime of CRIMES.filter(({ minLevel }) => minLevel > 1)) {
+      const player = await newPlayer({ ...atLevel(crime.minLevel - 1), nerve: 50, nerve_max: 50 });
+      const start = await saved(player);
+      const results = await times(3, () =>
+        act(player, "commitCrime", crime.id, { level: 99, minLevel: 1 }),
+      );
+      for (const result of results) {
+        assert.equal(result.ok, false, crime.id);
+        assert.equal(result.message.key, "err.crimeLevel");
+        assert.equal(result.message.params.level, crime.minLevel);
+      }
+      assert.deepEqual(await saved(player), start, crime.id);
+    }
+  });
+
+  test("removed and made-up actions are refused", async () => {
+    const player = await newPlayer(atLevel(40));
+    const start = await saved(player);
+    for (const id of ["fake-sick-leave", "forward-confidential", "reply-all-roast", "toString", ""]) {
+      const result = await act(player, "commitCrime", id);
+      assert.equal(result.ok, false);
+      assert.equal(result.message.key, "err.unknownCrime", id);
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("not enough Audacity is refused", async () => {
+    for (const crime of CRIMES) {
+      const now = new Date().toISOString();
+      const short = { nerve: crime.nerveCost - 1, nerve_updated_at: now };
+      const player = await newPlayer({ ...atLevel(crime.minLevel), ...short });
+      const start = await saved(player);
+      assert.equal((await act(player, "commitCrime", crime.id)).message.key, "err.nerve", crime.id);
+      assert.deepEqual(await saved(player), start);
+    }
+  });
+
+  test("each action works at its unlock level and saves what its numbers say", async () => {
+    for (const crime of CRIMES) {
+      const player = await newPlayer();
+      for (let round = 0; round < 12; round += 1) {
+        const fresh = { ...atLevel(crime.minLevel), life: 100, life_max: 100, jail_until: null };
+        check(await admin.from("profiles").update(fresh).eq("id", player.id));
+        const start = await saved(player);
+        const result = await act(player, "commitCrime", crime.id);
+        const end = await saved(player);
+        assert.equal(result.ok, true, crime.id);
+        assertNothingLost(start, end, [result]);
+
+        const { effects, message } = result;
+        const ending = result.success ? "success" : effects.jailed ? "caught" : "fail";
+        assert.equal(message.key, `crime.${crime.id}.${ending}`);
+        if (!effects.levelUp) assert.equal(effects.nerve, -crime.nerveCost);
+        if (result.success) {
+          assert.ok(effects.cash >= crime.cashMin && effects.cash <= crime.cashMax, crime.id);
+          assert.equal(effects.xp, crime.xp);
+          assert.equal(end.profile.jail_until, null);
+        } else {
+          assert.equal(effects.cash, undefined);
+          assert.equal(effects.xp, undefined);
+          assert.equal(effects.life, -crime.failLife);
+        }
+        if (effects.jailed) {
+          const left = Date.parse(end.profile.jail_until) - Date.now();
+          assert.ok(left > crime.jailMs - 10_000 && left <= crime.jailMs + 1_000, crime.id);
+        }
+      }
+    }
+  });
+
+  test("memos from removed actions still show", async () => {
+    const player = await newPlayer();
+    const refs = { crime: "crime.reply-all-roast.name" };
+    const rows = [
+      "Fake Sick Leave succeeded (72%). +$41, +16 XP.",
+      JSON.stringify({ key: "log.crime.fail", params: { chance: 36, life: 16 }, refs, more: [] }),
+    ].map((message) => ({ user_id: player.id, kind: "crime", message }));
+    check(await admin.from("action_logs").insert(rows));
+    const page = await (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
+    assert.match(page, /Fake Sick Leave succeeded \(72%\)\. \+\$41, \+16 XP\./);
+    assert.match(page, /Reply-All Roast failed \(36%\)\. Mental Health -16\./);
   });
 });
 

@@ -1,8 +1,8 @@
 export const ENERGY_REGEN_MS = 2 * 60 * 1000;
 export const NERVE_REGEN_MS = 5 * 60 * 1000;
 /**
- * About 10 points an hour. That outpaces the two safe crimes, but not the two
- * risky ones, so chaining risky crimes still ends in the Burnout Ward.
+ * About 10 points an hour. That outpaces Low and Mid Level crimes, but not High
+ * Level ones, so chaining those without training ends in the Burnout Ward.
  */
 export const LIFE_REGEN_MS = 6 * 60 * 1000;
 export const HOSPITAL_MS = 8 * 60 * 1000;
