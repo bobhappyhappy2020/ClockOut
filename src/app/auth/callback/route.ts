@@ -1,6 +1,7 @@
+import { isAuthPKCECodeVerifierMissingError } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { isSupabaseConfigured } from "@/lib/config";
 import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/config";
 
 function safeNextPath(value: string | null): string {
   if (!value) return "/";
@@ -8,23 +9,42 @@ function safeNextPath(value: string | null): string {
   return value;
 }
 
-export async function GET(request: Request) {
-  const requestUrl = new URL(request.url);
-  const code = requestUrl.searchParams.get("code");
-  const next = safeNextPath(requestUrl.searchParams.get("next"));
-  const origin = requestUrl.origin;
+/** `next start` puts localhost in `request.url`, whatever host the browser asked for. */
+function browserOrigin(request: Request): string {
+  const { protocol, host } = new URL(request.url);
+  const asked = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  return `${protocol}//${asked ?? host}`;
+}
 
-  if (!isSupabaseConfigured()) {
-    return NextResponse.redirect(`${origin}/login?error=unconfigured`);
+export async function GET(request: Request) {
+  const origin = browserOrigin(request);
+  const { searchParams } = new URL(request.url);
+  const toLogin = (error: string) => NextResponse.redirect(`${origin}/login?error=${error}`);
+  const toNext = () => NextResponse.redirect(`${origin}${safeNextPath(searchParams.get("next"))}`);
+
+  if (!isSupabaseConfigured()) return toLogin("unconfigured");
+
+  // Links from the custom email template. They work on any device.
+  const tokenHash = searchParams.get("token_hash");
+  if (tokenHash) {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.verifyOtp({ type: "email", token_hash: tokenHash });
+    if (!error) return toNext();
+    return toLogin(error.code === "otp_expired" ? "link-expired" : "failed");
   }
 
+  // Google, and links from Supabase's default email template. The code only
+  // works in the browser that started the sign-in, but by the time an email
+  // link gets here Supabase has already confirmed the address.
+  const code = searchParams.get("code");
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
+    if (!error) return toNext();
+    if (isAuthPKCECodeVerifierMissingError(error) || error.code === "bad_code_verifier") {
+      return toLogin("other-browser");
     }
   }
 
-  return NextResponse.redirect(`${origin}/login?error=oauth`);
+  return toLogin(searchParams.get("error_code") === "otp_expired" ? "link-expired" : "oauth");
 }

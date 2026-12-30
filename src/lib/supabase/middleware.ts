@@ -6,9 +6,20 @@ import {
   isSupabaseConfigured,
 } from "@/lib/config";
 
+const AUTH_PARAMS = ["code", "token_hash", "error_code"];
+
 export async function updateSession(request: NextRequest) {
   if (!isSupabaseConfigured()) {
     return NextResponse.next({ request });
+  }
+
+  // Supabase sends players to the bare Site URL when the address they started
+  // from is not on its redirect allow list. Finish the sign-in from there too.
+  const { pathname, searchParams } = request.nextUrl;
+  if (pathname === "/" && AUTH_PARAMS.some((name) => searchParams.has(name))) {
+    const redirect = request.nextUrl.clone();
+    redirect.pathname = "/auth/callback";
+    return NextResponse.redirect(redirect);
   }
 
   let response = NextResponse.next({ request });

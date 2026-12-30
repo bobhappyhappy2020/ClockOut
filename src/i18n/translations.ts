@@ -320,6 +320,10 @@ const en = {
 
   "auth.generic": "Sign-in failed. Try again.",
   "auth.oauth": "Google sign-in failed. Check the callback URL and provider settings.",
+  "auth.linkExpired":
+    "That email link has expired or was already used. Try signing in below. If your email still needs confirming, sign up again under New hire with the same email and password to get a new link.",
+  "auth.otherBrowser":
+    "We could not sign you in automatically. If you just opened a confirmation email, your email is confirmed: sign in below with your email and password. Otherwise, start again in this browser.",
   "auth.invalid": "Wrong email or password.",
   "auth.unconfirmed": "Confirm your email first. Check your inbox.",
   "auth.exists": "That email already has an account. Sign in instead.",
@@ -330,7 +334,7 @@ const en = {
   "auth.providerOff": "That sign-in method is not turned on.",
 
   "setup.unconfigured": "Supabase is not configured yet",
-  "setup.steps.env": "Copy .env.example to .env.local and fill in the project URL, anon key, site URL and the server-only service role key.",
+  "setup.steps.env": "Copy .env.example to .env.local and fill in the project URL, anon key and the server-only service role key.",
   "setup.steps.sql": "Run supabase/schema.sql in the Supabase SQL editor.",
   "setup.note": "This notice stays up until those values exist.",
   "setup.loadFailed": "Your save file did not load",
@@ -653,6 +657,10 @@ const zh: Record<MessageKey, string> = {
 
   "auth.generic": "登录失败，请重试。",
   "auth.oauth": "Google 登录失败。请检查回调地址和登录方式设置。",
+  "auth.linkExpired":
+    "这个邮件链接已过期或已经用过。请先在下方登录。如果提示邮箱还没验证，请到“新人入职”用同样的邮箱和密码重新注册，就会收到新链接。",
+  "auth.otherBrowser":
+    "没能自动登录。如果你刚打开的是验证邮件里的链接，邮箱已经验证成功，请在下方用邮箱和密码登录。否则，请在这个浏览器里重新登录。",
   "auth.invalid": "邮箱或密码不正确。",
   "auth.unconfirmed": "请先验证邮箱，查收一下邮件。",
   "auth.exists": "这个邮箱已有账号，请直接登录。",
@@ -663,7 +671,7 @@ const zh: Record<MessageKey, string> = {
   "auth.providerOff": "这种登录方式尚未开启。",
 
   "setup.unconfigured": "尚未配置数据库",
-  "setup.steps.env": "把 .env.example 复制为 .env.local，填入项目地址、匿名密钥、站点地址，以及仅供服务器使用的服务密钥。",
+  "setup.steps.env": "把 .env.example 复制为 .env.local，填入项目地址、匿名密钥，以及仅供服务器使用的服务密钥。",
   "setup.steps.sql": "在 Supabase 的 SQL 编辑器中运行 supabase/schema.sql。",
   "setup.note": "填好之前会一直显示这条提示。",
   "setup.loadFailed": "存档没有加载成功",
