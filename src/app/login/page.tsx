@@ -20,18 +20,18 @@ export default async function LoginPage({
         : null;
 
   return (
-    <div className="win-desktop flex min-h-screen items-center justify-center p-4">
-      <section className="win-window w-full max-w-md">
-        <header className="win-titlebar flex items-center justify-between px-2 py-1">
+    <div className="game-shell items-center justify-center p-4">
+      <section className="login-window max-w-md">
+        <header className="chrome-bar flex items-center justify-between px-2 py-1">
           <span>CLOCK OUT 打卡下班 — Login</span>
-          <span className="bg-[#c0c0c0] px-1 text-black">×</span>
+          <span className="bg-[#FFD166] px-1 text-[#073B4C]">×</span>
         </header>
         <div className="space-y-3 p-4">
           <p>
             Sign in with email or Google. The same email keeps one account and
             one save file.
           </p>
-          {error ? <p className="win-inset p-2">{error}</p> : null}
+          {error ? <p className="px-inset p-2">{error}</p> : null}
           <LoginForm siteUrl={getSiteUrl()} />
         </div>
       </section>

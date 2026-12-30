@@ -31,7 +31,7 @@ export function Countdown({
   if (left <= 0) return null;
 
   return (
-    <span className="win-inset px-2 py-0.5 font-bold text-[#800000]">
+    <span className="timer-chip">
       {label} {formatMs(left)}
     </span>
   );
