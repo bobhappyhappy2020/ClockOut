@@ -794,7 +794,7 @@ describe("players from before the XP curve changed", { concurrency: false }, () 
     const start = await saved(player);
     assert.equal((await act(player, "fightBoss", 4)).ok, false);
     const page = await (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
-    assert.match(page, /aria-valuetext="520\/1040 XP"/);
+    assert.match(page, /aria-valuetext="520\/1,040 XP"/);
     assert.deepEqual(await saved(player), start);
   });
 
