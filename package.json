@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/regen.test.mjs tests/escape.test.mjs tests/crimes.test.mjs tests/fight-replay.test.mjs",
+    "test": "node --test tests/regen.test.mjs tests/escape.test.mjs tests/crimes.test.mjs tests/fight-replay.test.mjs tests/training.test.mjs",
     "test:races": "node --env-file=.env.local --test tests/races.test.mjs"
   },
   "dependencies": {
