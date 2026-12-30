@@ -47,6 +47,24 @@ const en = {
   "bar.life": "Mental Health",
   "bar.life.short": "Mental",
 
+  "time.clock": "{hour}:{minute} {period}",
+  "time.am": "AM",
+  "time.pm": "PM",
+  "time.date": "{day} {month}",
+  // Space-separated lists, January and Sunday first.
+  "time.months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+  "time.weekdays": "Sun Mon Tue Wed Thu Fri Sat",
+  "time.zone": "Malaysia time",
+
+  "refill.label": "{bar}: refill time",
+  "refill.fullAt": "Full at {time}",
+  "refill.fullAtDay": "Full at {time}, {weekday} {date}",
+  "refill.next": "+{n} in {time} minutes",
+  "refill.every": "+{n} every {min} minutes",
+  "refill.paused": "Paused in the Burnout Ward",
+  "refill.manual": "Does not refill over time",
+  "refill.manualHint": "Snacks and bathroom games raise it",
+
   "settings.open": "Settings",
   "settings.title": "Settings",
   "settings.language": "Language",
@@ -459,6 +477,23 @@ const zh: Record<MessageKey, string> = {
   "bar.happy.short": "快乐",
   "bar.life": "心态",
   "bar.life.short": "心态",
+
+  "time.clock": "{period}{hour}:{minute}",
+  "time.am": "上午",
+  "time.pm": "下午",
+  "time.date": "{month}{day}日",
+  "time.months": "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月",
+  "time.weekdays": "周日 周一 周二 周三 周四 周五 周六",
+  "time.zone": "马来西亚时间",
+
+  "refill.label": "{bar}：恢复时间",
+  "refill.fullAt": "{time} 回满",
+  "refill.fullAtDay": "{date}{weekday} {time} 回满",
+  "refill.next": "{time} 分钟后 +{n}",
+  "refill.every": "每 {min} 分钟 +{n}",
+  "refill.paused": "过劳病房内暂停恢复",
+  "refill.manual": "不会随时间恢复",
+  "refill.manualHint": "吃零食、厕所打游戏可以提升",
 
   "settings.open": "设置",
   "settings.title": "设置",

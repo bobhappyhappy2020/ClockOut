@@ -1,21 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ENERGY_REGEN_MS, LIFE_REGEN_MS, NERVE_REGEN_MS, applyRegen } from "@/lib/regen";
+import { type BarId, type BarRefill, barRefill } from "@/lib/bar-refill";
+import { applyRegen } from "@/lib/regen";
 import type { GameSnapshot } from "@/lib/types";
 
 export type LiveSnapshot = GameSnapshot & {
-  /** Time until the next point, or 0 when the bar is full. */
-  nextEnergyMs: number;
-  nextNerveMs: number;
-  nextLifeMs: number;
+  /** The server's time, carried forward here. The device's own clock is never shown. */
+  now: number;
+  refills: Record<BarId, BarRefill>;
 };
-
-function untilNextPoint(updatedAt: string, intervalMs: number, now: number): number {
-  const last = Date.parse(updatedAt);
-  if (!Number.isFinite(last)) return intervalMs;
-  return Math.min(intervalMs, Math.max(0, last + intervalMs - now));
-}
 
 /**
  * Runs the server's own regen rules forward between requests, so bars refill,
@@ -27,7 +21,14 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
 
   useEffect(() => {
     const started = Date.now();
-    const tick = () => setClock({ snapshot, elapsed: Math.max(0, Date.now() - started) });
+    const steadyStart = performance.now();
+    // Date.now() counts the time a device was asleep. performance.now() keeps
+    // going when the device's clock is set back.
+    const tick = () =>
+      setClock({
+        snapshot,
+        elapsed: Math.max(Date.now() - started, performance.now() - steadyStart),
+      });
     const timer = window.setInterval(tick, 1000);
     document.addEventListener("visibilitychange", tick);
     return () => {
@@ -50,18 +51,13 @@ export function useLiveSnapshot(snapshot: GameSnapshot): LiveSnapshot {
       jailRemainingMs,
       hospitalRemainingMs,
       bathroomRemainingMs: Math.max(0, snapshot.bathroomRemainingMs - elapsed),
-      nextEnergyMs:
-        profile.energy < profile.energy_max
-          ? untilNextPoint(profile.energy_updated_at, ENERGY_REGEN_MS, now)
-          : 0,
-      nextNerveMs:
-        profile.nerve < profile.nerve_max
-          ? untilNextPoint(profile.nerve_updated_at, NERVE_REGEN_MS, now)
-          : 0,
-      nextLifeMs:
-        profile.life < profile.life_max
-          ? untilNextPoint(profile.life_updated_at, LIFE_REGEN_MS, now)
-          : 0,
+      now,
+      refills: {
+        energy: barRefill(profile, "energy", now),
+        nerve: barRefill(profile, "nerve", now),
+        happy: barRefill(profile, "happy", now),
+        life: barRefill(profile, "life", now),
+      },
     };
   }, [snapshot, elapsed]);
 }

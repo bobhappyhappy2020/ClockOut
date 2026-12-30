@@ -3,11 +3,12 @@
 import { useFormStatus } from "react-dom";
 import { signOutAction } from "@/app/actions";
 import { useLanguage } from "@/components/language-provider";
-import { PixelBar } from "@/components/pixel-bar";
+import { OfficeClock } from "@/components/office-clock";
 import { PixelIcon } from "@/components/pixel-icons";
 import { SettingsButton } from "@/components/settings-modal";
+import { Vitals } from "@/components/vitals";
 import { jobTitle } from "@/i18n/message";
-import type { Profile } from "@/lib/types";
+import type { LiveSnapshot } from "@/lib/use-live-snapshot";
 
 function ClockOutButton() {
   const { pending } = useFormStatus();
@@ -19,8 +20,9 @@ function ClockOutButton() {
   );
 }
 
-export function Hud({ profile }: { profile: Profile }) {
+export function Hud({ game }: { game: LiveSnapshot }) {
   const { lang, t } = useLanguage();
+  const { profile } = game;
   return (
     <header className="hud">
       <div className="hud-top">
@@ -40,6 +42,7 @@ export function Hud({ profile }: { profile: Profile }) {
           </span>
           <span className="chip">{t("hud.floor", { floor: profile.floor_unlocked })}</span>
         </div>
+        <OfficeClock now={game.now} />
         <div className="hud-actions">
           <div className="lg:hidden">
             <SettingsButton />
@@ -49,40 +52,7 @@ export function Hud({ profile }: { profile: Profile }) {
           </form>
         </div>
       </div>
-      <section className="vitals" aria-label={t("hud.vitals")}>
-        <PixelBar
-          icon="coffee"
-          tone="blue"
-          label={t("bar.energy")}
-          shortLabel={t("bar.energy.short")}
-          value={profile.energy}
-          max={profile.energy_max}
-        />
-        <PixelBar
-          icon="audacity"
-          tone="pink"
-          label={t("bar.nerve")}
-          shortLabel={t("bar.nerve.short")}
-          value={profile.nerve}
-          max={profile.nerve_max}
-        />
-        <PixelBar
-          icon="morale"
-          tone="yellow"
-          label={t("bar.happy")}
-          shortLabel={t("bar.happy.short")}
-          value={profile.happy}
-          max={profile.happy_max}
-        />
-        <PixelBar
-          icon="mental"
-          tone="mint"
-          label={t("bar.life")}
-          shortLabel={t("bar.life.short")}
-          value={profile.life}
-          max={profile.life_max}
-        />
-      </section>
+      <Vitals game={game} />
     </header>
   );
 }

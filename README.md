@@ -79,6 +79,14 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 
 The timer starts when a full bar is first spent and keeps running after that, so waiting time is never lost.
 
+Pointing at a bar, tapping it, or focusing it with the keyboard shows when it will be full and when the next point comes. `src/lib/bar-refill.ts` works that out from the rules in `src/lib/regen.ts`.
+
+## Game day
+
+The game day starts at 12:00 AM Malaysia time (UTC+8, no daylight saving) for every player, wherever they are. Anything daily must use `src/lib/game-day.ts`: `gameDay(now)` returns the current day as `YYYY-MM-DD`, and `nextDailyReset(now)` returns when the next one starts. Pass the server's time, never the device's.
+
+All times on screen are Malaysia time in AM/PM, formatted by `src/i18n/time.ts`. The clock in the header starts from the server's time, so a wrong device clock or time zone does not change it.
+
 ## Slack Off
 
 The ten actions and all their numbers are in `src/lib/crimes.ts`, in three tiers that unlock by level. The page and the server share that file, but only the server decides: it checks the level and makes every roll. Each action needs `name`, `blurb`, `success`, `fail` and `caught` text in both languages, and a sprite with the same id. When you remove an action, keep its name in the dictionary so old memos stay readable.

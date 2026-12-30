@@ -90,7 +90,7 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
         </section>
         <section className="sticky-note md:col-span-2 lg:col-span-1">
           <h2 className="label">{t("desk.memos")}</h2>
-          <MemoList logs={game.logs} />
+          <MemoList logs={game.logs} now={game.now} />
         </section>
       </div>
     </div>
