@@ -28,12 +28,14 @@ function signed(n: number): string {
   return n > 0 ? `+${n}` : String(n);
 }
 
-function popupsFor(
+export function popupsFor(
   result: ActionResult,
   t: (key: MessageKey, params?: Params) => string,
 ): Popup[] {
   if (!result.ok) return [{ text: t("pop.error"), tone: "pink" }];
   const { effects = {} } = result;
+  // Getting out is the whole point of the click. The result line has the price.
+  if (effects.freed) return [{ text: t("pop.released"), tone: "mint" }];
   const popups: Popup[] = [];
   const add = (tone: Tone, key: MessageKey, params?: Params) =>
     popups.push({ tone, text: t(key, params) });
@@ -41,7 +43,6 @@ function popupsFor(
   if (effects.hospitalized) add("pink", "pop.burnout");
   else if (effects.jailed) add("pink", "pop.pip");
   else if (result.success === false) add("pink", "pop.failed");
-  if (effects.freed) add("mint", "pop.free");
   if (effects.equipped) add("mint", "pop.equipped");
   if (effects.cash && effects.cash > 0) add("yellow", "pop.cash", { n: effects.cash });
   if (effects.cash && effects.cash < 0) add("yellow", "pop.spend", { n: -effects.cash });
