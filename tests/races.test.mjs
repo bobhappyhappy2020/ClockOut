@@ -3,8 +3,11 @@
  * saved. Needs a local Supabase stack and `next start`; see README.md.
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, describe, test } from "node:test";
+import { promisify } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import { CRIMES } from "../src/lib/crimes.ts";
 
@@ -41,6 +44,17 @@ function check({ data, error }) {
   return data;
 }
 
+const COOKIE = `sb-${new URL(API).hostname.split(".")[0]}-auth-token`;
+
+/** The cookies a browser with this session sends. */
+function cookieFor(session) {
+  const value = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+  const chunks = value.match(/.{1,3180}/g);
+  return chunks.length === 1
+    ? `${COOKIE}=${value}`
+    : chunks.map((chunk, index) => `${COOKIE}.${index}=${chunk}`).join("; ");
+}
+
 /** `xp_curve: 1` makes a player from before the XP curve changed. */
 async function newPlayer(changes = {}) {
   count += 1;
@@ -48,15 +62,8 @@ async function newPlayer(changes = {}) {
   check(await admin.auth.admin.createUser({ ...credentials, email_confirm: true }));
   const client = createClient(API, ANON_KEY, { auth });
   const { session, user } = check(await client.auth.signInWithPassword(credentials));
-  const value = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
-  const name = `sb-${new URL(API).hostname.split(".")[0]}-auth-token`;
-  const chunks = value.match(/.{1,3180}/g);
-  const cookie =
-    chunks.length === 1
-      ? `${name}=${value}`
-      : chunks.map((chunk, index) => `${name}.${index}=${chunk}`).join("; ");
   check(await admin.from("profiles").update({ xp_curve: 2, ...changes }).eq("id", user.id));
-  return { id: user.id, client, cookie };
+  return { id: user.id, client, session, cookie: cookieFor(session) };
 }
 
 async function saved(player) {
@@ -180,10 +187,12 @@ describe("parallel requests", { concurrency: false }, () => {
     const fights = results.filter((result) => result.ok).map((result) => result.fight);
     assert.deepEqual(fights.map(({ floor }) => floor).sort(), [1, 2]);
     // Each fight starts from the Mental Health the one before it left behind.
+    const left = (fight) => (fight.won ? fight.turns.at(-1).playerHp : 0);
     let life = start.profile.life;
-    for (const fight of fights.sort((a, b) => b.playerHp - a.playerHp)) {
+    // A fight without a scratch starts at the same number as the next, so it goes first.
+    for (const fight of fights.sort((a, b) => b.playerHp - a.playerHp || left(b) - left(a))) {
       assert.equal(fight.playerHp, life);
-      life = fight.won ? fight.turns.at(-1).playerHp : 0;
+      life = left(fight);
     }
     assert.equal(end.profile.life, life);
     assertNothingLost(start, end, results);
@@ -887,5 +896,205 @@ describe("saving", () => {
       assert.match(page, /aria-valuetext="100\/100"/);
     }
     assert.deepEqual(await saved(player), start);
+  });
+});
+
+describe("login check", { concurrency: false }, () => {
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  const CALLS = {
+    commitCrime: ["poop-break"],
+    trainStat: ["strength", 1],
+    fightBoss: [1],
+    buyItem: [COFFEE],
+    consumeItem: [DESK_GADGETS],
+    escapeLockout: ["hospital", until],
+    equipItem: [STAPLER],
+    takeBathroomBreak: [],
+  };
+  const open = (cookie, path = "/") =>
+    fetch(`${APP}${path}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} });
+  const goesTo = (response) =>
+    response.status === 307 ? new URL(response.headers.get("location"), APP).pathname : null;
+  const withToken = (player, access_token) =>
+    cookieFor({ ...player.session, access_token });
+
+  const decode = (part) => JSON.parse(Buffer.from(part, "base64url").toString());
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+  /** A token the stack really signed, for any player and expiry. */
+  async function signed(id, exp) {
+    const { stdout } = await promisify(execFile)(
+      "npx",
+      ["--yes", "supabase@3.8.0", "gen", "bearer-jwt", "--workdir", "tests"].concat(
+        ["--role", "authenticated", "--sub", id, "--exp", exp.toISOString()],
+      ),
+    );
+    return stdout.match(/[\w-]+\.[\w-]+\.[\w-]+/)[0];
+  }
+
+  async function assertSignedOut(cookie, label) {
+    assert.equal(goesTo(await open(cookie)), "/login", label);
+    assert.equal((await open(cookie, "/login")).status, 200, label);
+  }
+
+  /** The middleware turns the request away, or the action itself refuses. */
+  async function assertRefused(cookie, name, label) {
+    const response = await fetch(`${APP}/`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Next-Action": actionIds[name], "Content-Type": "text/plain;charset=UTF-8", Cookie: cookie },
+      body: JSON.stringify(CALLS[name]),
+    });
+    if (goesTo(response) === "/login") return;
+    assert.match(await response.text(), /"err\.signedOut"/, label);
+  }
+
+  test("every action is covered here", () => {
+    const names = Object.keys(actionIds).filter((name) => name !== "signOutAction");
+    assert.deepEqual(names.sort(), Object.keys(CALLS).sort());
+  });
+
+  test("the stack signs with a public key, as the live project does", async () => {
+    const { session } = await newPlayer();
+    assert.equal(decode(session.access_token.split(".")[0]).alg, "ES256");
+  });
+
+  test("a signed-in player sees the game, and the login page sends them to it", async () => {
+    const player = await newPlayer();
+    assert.equal((await open(player.cookie)).status, 200);
+    assert.equal(goesTo(await open(player.cookie, "/login")), "/");
+  });
+
+  test("without a session there is only the login page", async () => {
+    await assertSignedOut("", "no cookie");
+    await assertSignedOut(`${COOKIE}=nonsense`, "broken cookie");
+    for (const name of Object.keys(CALLS)) await assertRefused("", name, name);
+  });
+
+  test("signing out clears the session", async () => {
+    const player = await newPlayer();
+    const response = await fetch(`${APP}/`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Next-Action": actionIds.signOutAction, "Content-Type": "text/plain;charset=UTF-8", Cookie: player.cookie },
+      body: "[]",
+    });
+    const cookies = response.headers.getSetCookie().filter((cookie) => cookie.startsWith(COOKIE));
+    assert.ok(cookies.length > 0);
+    for (const cookie of cookies) assert.match(cookie, /Max-Age=0/i);
+    const { error } = await player.client.auth.refreshSession(player.session);
+    assert.ok(error, "the session can no longer be renewed");
+  });
+
+  test("a session about to expire is renewed, and the action still counts", async () => {
+    const player = await newPlayer();
+    const start = await saved(player);
+    const old = cookieFor({ ...player.session, expires_at: Math.floor(Date.now() / 1000) - 60 });
+    const page = await open(old);
+    assert.equal(page.status, 200);
+    const renewed = page.headers.getSetCookie().filter((cookie) => cookie.startsWith(COOKIE));
+    assert.ok(renewed.length > 0, "the browser gets the new session");
+    const cookie = renewed
+      .filter((entry) => !/Max-Age=0/i.test(entry))
+      .map((entry) => entry.split(";")[0])
+      .join("; ");
+    assert.equal((await act({ cookie }, "takeBathroomBreak")).ok, true);
+    assert.equal((await saved(player)).logs, start.logs + 1);
+  });
+
+  test("an expired token is refused, whatever the cookie says about it", async () => {
+    const player = await newPlayer();
+    const start = await saved(player);
+    const now = Date.now();
+    // The same tool, so the only thing wrong with the next one is its age.
+    const valid = withToken(player, await signed(player.id, new Date(now + 600_000)));
+    assert.equal((await open(valid)).status, 200);
+    const expired = withToken(player, await signed(player.id, new Date(now - 60_000)));
+    await assertSignedOut(expired, "expired token");
+    for (const name of Object.keys(CALLS)) await assertRefused(expired, name, name);
+
+    const gone = { ...player.session, expires_at: Math.floor(now / 1000) - 60, refresh_token: "gone" };
+    await assertSignedOut(cookieFor(gone), "cannot be renewed");
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("a changed or forged token is refused by every action", async () => {
+    const victim = await newPlayer({ cash: 500 });
+    const attacker = await newPlayer({ cash: 500 });
+    const start = [await saved(victim), await saved(attacker)];
+    const [header, payload, signature] = attacker.session.access_token.split(".");
+    const asVictim = encode({ ...decode(payload), sub: victim.id });
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const forge = (head) => {
+      const body = `${encode(head)}.${asVictim}`;
+      const own = sign("sha256", Buffer.from(body), { key: privateKey, dsaEncoding: "ieee-p1363" });
+      return `${body}.${own.toString("base64url")}`;
+    };
+    const real = decode(header);
+    const hmac = (key) => {
+      const body = `${encode({ alg: "HS256", typ: "JWT", kid: real.kid })}.${asVictim}`;
+      return `${body}.${createHmac("sha256", key).update(body).digest("base64url")}`;
+    };
+    const { keys } = await (await fetch(`${API}/auth/v1/.well-known/jwks.json`)).json();
+    const tokens = {
+      "another player's id": `${header}.${asVictim}.${signature}`,
+      "a longer life": `${header}.${encode({ ...decode(payload), exp: 9_999_999_999 })}.${signature}`,
+      "someone else's key": forge(real),
+      "an unknown key id": forge({ ...real, kid: "made-up" }),
+      "no key id": forge({ alg: "ES256", typ: "JWT" }),
+      "the wrong algorithm": forge({ ...real, alg: "RS256" }),
+      "no algorithm": `${encode({ ...real, alg: "none" })}.${asVictim}.`,
+      "the public key as a secret": hmac(JSON.stringify(keys[0])),
+      "no signature": `${header}.${asVictim}.`,
+      "not a token": "abc",
+    };
+    for (const [label, token] of Object.entries(tokens)) {
+      const cookie = withToken(attacker, token);
+      await assertSignedOut(cookie, label);
+      for (const name of Object.keys(CALLS)) await assertRefused(cookie, name, `${label}: ${name}`);
+    }
+    assert.deepEqual([await saved(victim), await saved(attacker)], start);
+  });
+
+  test("every action uses the id in the token, not one sent beside it", async () => {
+    const ready = { cash: 5000, ...atLevel(5), energy: 100 };
+    const victim = await newPlayer(ready);
+    const start = await saved(victim);
+    for (const [name, args] of Object.entries(CALLS)) {
+      const player = await newPlayer({ ...ready, ...(name === "escapeLockout" && { hospital_until: until }) });
+      const owned = { consumeItem: DESK_GADGETS, equipItem: STAPLER }[name];
+      if (owned) {
+        const row = { user_id: player.id, item_id: owned, quantity: 1 };
+        check(await admin.from("player_inventory").insert(row));
+      }
+      // The browser can rewrite everything in this cookie except the token.
+      const user = { ...player.session.user, id: victim.id };
+      const cookie = cookieFor({ ...player.session, user });
+      const result = await act({ cookie }, name, ...args, victim.id, { id: victim.id });
+      assert.equal(result.ok, true, `${name}: ${result.message.key}`);
+      assert.equal((await saved(player)).logs, 1, name);
+      assert.deepEqual(await saved(victim), start, name);
+    }
+  });
+
+  test("a deleted player is sent to the login page and leaves nothing behind", async () => {
+    const player = await newPlayer();
+    check(await admin.auth.admin.deleteUser(player.id));
+    await assertSignedOut(player.cookie, "deleted");
+    for (const [name, args] of Object.entries(CALLS)) {
+      const result = await act(player, name, ...args);
+      assert.deepEqual([result.ok, result.message.key], [false, "err.noProfile"], name);
+    }
+    for (const [table, column] of [["profiles", "id"], ["player_inventory", "user_id"], ["action_logs", "user_id"]]) {
+      assert.deepEqual(check(await admin.from(table).select(column).eq(column, player.id)), [], table);
+    }
+  });
+
+  test("a new account without a save file gets one with its name", async () => {
+    const player = await newPlayer();
+    check(await admin.from("profiles").delete().eq("id", player.id));
+    assert.equal((await open(player.cookie)).status, 200);
+    const { profile } = await saved(player);
+    assert.equal(profile.username, player.session.user.email.split("@")[0]);
   });
 });

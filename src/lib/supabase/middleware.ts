@@ -5,6 +5,7 @@ import {
   getSupabaseUrl,
   isSupabaseConfigured,
 } from "@/lib/config";
+import { findAccount, verifiedPlayerId } from "@/lib/supabase/session";
 
 const AUTH_PARAMS = ["code", "token_hash", "error_code"];
 
@@ -44,27 +45,21 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const playerId = await verifiedPlayerId(supabase);
   const path = request.nextUrl.pathname;
-  const isAuthRoute = path.startsWith("/login") || path.startsWith("/auth");
 
-  if (!user && path === "/") {
+  if (!playerId && path === "/") {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/login";
     return NextResponse.redirect(redirect);
   }
 
-  if (user && path === "/login") {
+  // A deleted player's token still passes the first check. Sending them back to
+  // "/" would send them straight here again.
+  if (playerId && path === "/login" && (await findAccount(supabase))) {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/";
     return NextResponse.redirect(redirect);
-  }
-
-  if (!user && !isAuthRoute && path !== "/") {
-    return response;
   }
 
   return response;
