@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
 import { ITEMS } from "./catalog.mjs";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { XP_CURVE, applyLevelUps, levelFromXp, toCurrentCurve, xpForLevel, xpToNextLevel } =
   await import("../src/lib/regen.ts");
@@ -126,7 +116,7 @@ describe("drinks", () => {
 test("perks give back a share of the maximum, and the memo says how much really fit", () => {
   const use = (slug, changes) => {
     const profile = { energy: 0, energy_max: 100, happy: 10, happy_max: 181, life: 1, life_max: 105, ...changes };
-    const more = applyItem(profile, ITEMS.find((item) => item.slug === slug));
+    const more = applyItem(profile, ITEMS.find((item) => item.slug === slug), Date.now());
     return [profile.happy, profile.life, ...more.map(({ key, params }) => `${key} ${params.n}`)];
   };
   assert.deepEqual(use("painkillers"), [10, 43, "log.item.life 42"]);

@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { barRefill } = await import("../src/lib/bar-refill.ts");
 const { ENERGY_REGEN_MS, LIFE_REGEN_MS, NERVE_REGEN_MS, applyRegen } = await import(

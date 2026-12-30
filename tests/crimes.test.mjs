@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { CRIMES, CRIME_TIERS, crimeChance, getCrime } = await import("../src/lib/crimes.ts");
 const { xpToNextLevel } = await import("../src/lib/regen.ts");

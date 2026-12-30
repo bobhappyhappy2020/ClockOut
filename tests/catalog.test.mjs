@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { describe, test } from "node:test";
 import { BOSSES, GEAR, ITEMS, changesTo, load, readSql } from "./catalog.mjs";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { translations } = await import("../src/i18n/translations.ts");
 const { encodeMessage, renderMessage } = await import("../src/i18n/message.ts");

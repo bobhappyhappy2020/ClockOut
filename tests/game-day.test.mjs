@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { beforeEach, describe, test } from "node:test";
-
-registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      specifier.startsWith("@/")
-        ? new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href
-        : specifier,
-      context,
-    ),
-});
+import "./src-alias.mjs";
 
 const { gameDay, nextDailyReset } = await import("../src/lib/game-day.ts");
 const { formatDate, formatTime, formatWeekday } = await import("../src/i18n/time.ts");
