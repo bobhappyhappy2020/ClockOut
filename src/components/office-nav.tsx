@@ -23,7 +23,7 @@ export function PlayerBadge({ profile }: { profile: Profile }) {
         <PixelIcon name="avatar" size={96} />
       </div>
       <div className="min-w-0 grow">
-        <strong className="block truncate">{profile.username}</strong>
+        <strong className="block wrap-anywhere">{profile.username}</strong>
         <p className="muted mb-2 text-sm">{jobTitle(lang, profile.job_title)}</p>
         <PixelBar
           tone="blue"

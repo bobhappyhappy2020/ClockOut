@@ -92,6 +92,7 @@ export function ActionButton({
   reason,
   popups = true,
   action,
+  onOpen,
 }: {
   id: ActionId;
   tone: Tone;
@@ -102,8 +103,11 @@ export function ActionButton({
   reason?: string | null;
   /** False when the button goes away on success. `ActionFeedback` shows them instead. */
   popups?: boolean;
-  action: () => Promise<ActionResult>;
-}) {
+} & (
+  | { action: () => Promise<ActionResult>; onOpen?: never }
+  /** Opens the next step in the page. Nothing is sent. */
+  | { action?: never; onOpen: () => void }
+)) {
   const { state, run } = useContext(ActionContext);
   const [refused, setRefused] = useState(false);
   const reasonId = useId();
@@ -126,6 +130,7 @@ export function ActionButton({
         onAnimationEnd={() => setRefused(false)}
         onClick={() => {
           if (reason) setRefused(true);
+          else if (onOpen) onOpen();
           else run(id, action);
         }}
       >

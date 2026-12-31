@@ -18,6 +18,7 @@ import { BOSSES, GEAR, ITEMS } from "./catalog.mjs";
 import "./src-alias.mjs";
 
 const { activeEvent } = await import("../src/lib/events.ts");
+const { NAME_CARD_PRICE, RENAME_DAYS, nameKey } = await import("../src/lib/display-name.ts");
 const { dayEnd, dayStart } = await import("../src/lib/game-day.ts");
 const { ACHIEVEMENTS, CASH, SHOWCASE_SIZE } = await import("../src/lib/achievements.ts");
 
@@ -82,14 +83,26 @@ const ALL_EARNED = Object.fromEntries(
   ACHIEVEMENTS.map(({ id, goals }) => [id, goals.map(() => "2026-12-31T00:00:00.000Z")]),
 );
 
+const RUN = Date.now().toString(36);
+
+/** A name nobody else has. */
+function newName() {
+  count += 1;
+  return `Racer ${RUN} ${count}`;
+}
+
+/** Someone who has just signed up, or who played before names were chosen. */
+const UNNAMED = { name_key: null };
+
 /** `xp_curve: 1` makes a player from before the XP curve changed. */
 async function newPlayer(changes = {}) {
-  count += 1;
+  const username = newName();
+  const named = { username, name_key: nameKey(username) };
   const credentials = { email: `race-${Date.now()}-${count}@example.com`, password: "password1" };
   check(await admin.auth.admin.createUser({ ...credentials, email_confirm: true }));
   const client = createClient(API, ANON_KEY, { auth });
   const { session, user } = check(await client.auth.signInWithPassword(credentials));
-  check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), achievements: ALL_EARNED, ...changes }).eq("id", user.id));
+  check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), achievements: ALL_EARNED, ...named, ...changes }).eq("id", user.id));
   return { id: user.id, client, session, cookie: cookieFor(session) };
 }
 
@@ -1956,21 +1969,307 @@ describe("saving", () => {
   });
 });
 
+const HOUR_AHEAD = new Date(Date.now() + 3_600_000).toISOString();
+/** Every action, with something it accepts. */
+const CALLS = {
+  commitCrime: ["poop-break"],
+  trainStat: ["strength", 1],
+  fightBoss: [1],
+  buyItem: [COFFEE],
+  consumeItem: [DESK_GADGETS],
+  escapeLockout: ["hospital", HOUR_AHEAD],
+  equipItem: [STAPLER],
+  upgradeGear: [STAPLER],
+  sellItem: [STAPLER],
+  takeBathroomBreak: [],
+  chooseShowcase: [["snake"]],
+  chooseName: [newName()],
+  orderNameCard: [newName()],
+};
+
+describe("display names", { concurrency: false }, () => {
+  const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const page = async (player) =>
+    (await fetch(`${APP}/`, { headers: { Cookie: player.cookie } })).text();
+  const keys = (results) => results.map(({ ok, message }) => [ok, message.key]);
+
+  test("without a name there is only the name step, and it never shows the old name", async () => {
+    const player = await newPlayer({ ...UNNAMED, username: "farah.ahmad", cash: 7654 });
+    const html = await page(player);
+    assert.match(html, /Your staff pass/);
+    assert.doesNotMatch(html, /farah|7,?654|office-nav/);
+  });
+
+  test("without a name every action is refused and saves nothing", async () => {
+    const player = await newPlayer({ ...UNNAMED, cash: 5000, hospital_until: HOUR_AHEAD });
+    const start = await saved(player);
+    for (const [name, args] of Object.entries(CALLS).filter(([name]) => name !== "chooseName")) {
+      assert.deepEqual(keys([await act(player, name, ...args)]), [[false, "err.nameFirst"]], name);
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("a name opens the game, and an existing player keeps everything", async () => {
+    const player = await newPlayer({ ...UNNAMED, username: "farah.ahmad", cash: 7654, ...atLevel(9) });
+    check(await admin.from("player_inventory").insert({ user_id: player.id, item_id: STAPLER, quantity: 2 }));
+    const start = await saved(player);
+    const name = newName();
+    assert.equal((await act(player, "chooseName", `  ${name.replaceAll(" ", "   ")} `)).ok, true);
+
+    const end = await saved(player);
+    const { username, name_key, version } = end.profile;
+    assert.deepEqual([username, name_key], [name, nameKey(name)]);
+    const before = { ...start.profile, username, name_key, version };
+    assert.deepEqual(end, { ...start, profile: before });
+
+    const html = await page(player);
+    assert.ok(html.includes(name) && html.includes("7,654"));
+    assert.equal((await act(player, "takeBathroomBreak")).ok, true);
+    assert.equal((await saved(player)).profile.username, name);
+  });
+
+  test("the same name sent by many players at once goes to one of them", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const players = await times(12, () => newPlayer(UNNAMED));
+      const name = newName();
+      const spellings = [name, name.toUpperCase(), name.replaceAll(" ", "_")];
+      const results = await Promise.all(
+        players.map((player, index) => act(player, "chooseName", spellings[index % 3])),
+      );
+      assert.equal(results.filter(({ ok }) => ok).length, 1);
+      const ends = await Promise.all(players.map(saved));
+      for (const [index, { ok, message }] of results.entries()) {
+        assert.equal(message.key, ok ? "name.saved" : "name.taken");
+        assert.equal(ends[index].profile.name_key, ok ? nameKey(name) : null);
+      }
+    }
+  });
+
+  test("one player sending several names at once gets one", async () => {
+    const player = await newPlayer(UNNAMED);
+    const names = Array.from({ length: 8 }, newName);
+    const results = await Promise.all(names.map((name) => act(player, "chooseName", name)));
+    const won = results.findIndex(({ ok }) => ok);
+    assert.equal(results.filter(({ ok }) => ok).length, 1);
+    for (const result of results.filter(({ ok }) => !ok)) {
+      assert.deepEqual(result.message, { key: "name.have" });
+    }
+    assert.equal((await saved(player)).profile.username, names[won]);
+  });
+
+  test("the server refuses what the rules refuse", async () => {
+    const player = await newPlayer(UNNAMED);
+    const start = await saved(player);
+    for (const [name, key] of [
+      ["", "name.short"], [null, "name.short"], [["Bob"], "name.short"], [{}, "name.short"],
+      ["w".repeat(25), "name.long"], ["farah@gmail.com", "name.email"], ["Bo\u200bb", "name.characters"],
+      ["Воb", "name.characters"], ["Admin", "name.staff"], ["sh1t", "name.offensive"],
+    ]) {
+      assert.deepEqual(keys([await act(player, "chooseName", name)]), [[false, key]], JSON.stringify(name));
+    }
+    assert.deepEqual(await saved(player), start);
+  });
+
+  test("clearing name_key by hand makes the player pick again, free and without a wait", async () => {
+    const renamed_at = daysAgo(1);
+    const player = await newPlayer({ cash: 300, renamed_at });
+    check(await admin.from("profiles").update(UNNAMED).eq("id", player.id));
+    assert.match(await page(player), /Your staff pass/);
+    assert.deepEqual(keys([await act(player, "orderNameCard", newName())]), [[false, "err.nameFirst"]]);
+    assert.equal((await act(player, "chooseName", newName())).ok, true);
+    const { profile } = await saved(player);
+    assert.deepEqual([profile.cash, Date.parse(profile.renamed_at)], [300, Date.parse(renamed_at)]);
+  });
+
+  test("players cannot write their name themselves or read anyone else's", async () => {
+    const [player, other] = [await newPlayer(), await newPlayer()];
+    const { error } = await player.client.from("profiles").update({ name_key: "x" }).eq("id", player.id);
+    assert.equal(error?.code, "42501");
+    assert.deepEqual(check(await player.client.from("profiles").select("username").eq("id", other.id)), []);
+  });
+});
+
+describe("the New Name Card", { concurrency: false }, () => {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const WAIT = RENAME_DAYS * 86_400_000;
+  const rich = (changes) => newPlayer({ cash: NAME_CARD_PRICE + 1000, ...changes });
+  const nameOf = ({ profile }) => [profile.username, profile.name_key];
+  /** Paid once with a new name, or not paid at all with the old one. */
+  function assertPaidForName(start, end, results, names) {
+    const won = results.findIndex(({ ok }) => ok);
+    assert.equal(results.filter(({ ok }) => ok).length, won < 0 ? 0 : 1);
+    if (won < 0) return assert.deepEqual(end, start);
+    assert.deepEqual(nameOf(end), [names[won], nameKey(names[won])]);
+    assert.equal(end.profile.cash, start.profile.cash - NAME_CARD_PRICE);
+    assert.ok(Math.abs(Date.parse(end.profile.renamed_at) - Date.now()) < 10_000);
+    assert.equal(end.logs, start.logs + 1);
+    assert.deepEqual(end.items, start.items);
+  }
+
+  test("20 parallel orders pay once and rename once", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const player = await rich({ cash: 5 * NAME_CARD_PRICE });
+      const start = await saved(player);
+      const names = Array.from({ length: 20 }, newName);
+      const results = await Promise.all(names.map((name) => act(player, "orderNameCard", name)));
+      const refused = results.filter(({ ok }) => !ok).map(({ message }) => message.key);
+      assert.equal(refused.length, 19);
+      for (const key of refused) assert.ok(["name.wait", "err.busy"].includes(key), key);
+      assertPaidForName(start, await saved(player), results, names);
+    }
+  });
+
+  test("players who order the same name together: one gets it, the others keep their cash", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const players = await times(10, () => rich());
+      const newcomers = await times(2, () => newPlayer(UNNAMED));
+      const starts = await Promise.all(players.map(saved));
+      const name = newName();
+      const results = await Promise.all([
+        ...players.map((player) => act(player, "orderNameCard", name)),
+        ...newcomers.map((player) => act(player, "chooseName", name)),
+      ]);
+      assert.equal(results.filter(({ ok }) => ok).length, 1);
+      for (const { ok, message } of results) if (!ok) assert.deepEqual(message, { key: "name.taken" });
+      for (const [index, player] of players.entries()) {
+        assertPaidForName(starts[index], await saved(player), [results[index]], [name]);
+      }
+    }
+  });
+
+  test("an order sent together with actions loses nothing", async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const player = await rich();
+      const start = await saved(player);
+      const name = newName();
+      const results = await Promise.all([
+        act(player, "orderNameCard", name),
+        act(player, "takeBathroomBreak"),
+        act(player, "buyItem", COFFEE),
+        act(player, "trainStat", "speed", 1),
+      ]);
+      const end = await saved(player);
+      assert.ok(results.every(({ ok }) => ok));
+      assert.equal(results[0].effects.cash, -NAME_CARD_PRICE);
+      assert.deepEqual(nameOf(end), [name, nameKey(name)]);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("cash for one thing only pays for one", async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const player = await newPlayer({ cash: NAME_CARD_PRICE });
+      const start = await saved(player);
+      const name = newName();
+      const results = await Promise.all([act(player, "orderNameCard", name), act(player, "buyItem", COFFEE)]);
+      const end = await saved(player);
+      assert.deepEqual(results.map(({ ok }) => ok).sort(), [false, true]);
+      assert.equal(nameOf(end)[0], results[0].ok ? name : start.profile.username);
+      assertNothingLost(start, end, results);
+    }
+  });
+
+  test("whatever is refused costs nothing", async () => {
+    const taken = (await saved(await newPlayer())).profile.username;
+    const player = await rich();
+    const start = await saved(player);
+    for (const [name, key] of [
+      ["", "name.short"], [null, "name.short"], ["w".repeat(25), "name.long"], ["farah@gmail.com", "name.email"],
+      ["Bo\u200bb", "name.characters"], ["Admin", "name.staff"], ["sh1t", "name.offensive"],
+      [taken, "name.taken"], [taken.toUpperCase().replaceAll(" ", "_"), "name.taken"],
+      [`  ${start.profile.username} `, "name.same"],
+    ]) {
+      const result = await act(player, "orderNameCard", name);
+      assert.deepEqual([result.ok, result.message.key], [false, key], JSON.stringify(name));
+      assert.deepEqual(await saved(player), start, key);
+    }
+    const poor = await newPlayer({ cash: NAME_CARD_PRICE - 1 });
+    const before = await saved(poor);
+    assert.equal((await act(poor, "orderNameCard", newName())).message.key, "err.cash");
+    assert.deepEqual(await saved(poor), before);
+  });
+
+  test("the wait counts from the last card, and the old name is free again", async () => {
+    const early = await rich({ renamed_at: ago(WAIT - 60_000) });
+    const start = await saved(early);
+    assert.deepEqual((await act(early, "orderNameCard", newName())).message, { key: "name.wait", params: { days: RENAME_DAYS } });
+    assert.deepEqual(await saved(early), start);
+
+    const player = await rich({ cash: 2 * NAME_CARD_PRICE, renamed_at: ago(WAIT + 1000) });
+    const [old] = nameOf(await saved(player));
+    // Only the capitals change, so the player's own name is not "taken".
+    assert.equal((await act(player, "orderNameCard", old.toUpperCase())).ok, true);
+    check(await admin.from("profiles").update({ renamed_at: null }).eq("id", player.id));
+    assert.equal((await act(player, "orderNameCard", newName())).ok, true);
+    assert.equal((await act(await newPlayer(UNNAMED), "chooseName", old)).ok, true);
+    assert.equal((await saved(player)).profile.cash, 0);
+  });
+
+  test("the first name does not start the wait", async () => {
+    const player = await rich(UNNAMED);
+    assert.equal((await act(player, "chooseName", newName())).ok, true);
+    assert.equal((await saved(player)).profile.renamed_at, null);
+    assert.equal((await act(player, "orderNameCard", newName())).ok, true);
+  });
+
+  test("cash achievements: held before paying counts, and what is left can be the last $25", async () => {
+    const player = await newPlayer({ cash: 100_000, achievements: {}, counts: {}, event: {} });
+    const result = await act(player, "orderNameCard", newName());
+    assert.deepEqual(result.rewards.earned.map(({ id }) => id).sort(), ["epf", "klcc"]);
+    assert.equal(result.effects.cash, -NAME_CARD_PRICE);
+    const { profile } = await saved(player);
+    assert.equal(profile.cash, 100_000 - NAME_CARD_PRICE + CASH.rare + CASH.legendary);
+    assert.deepEqual(Object.keys(profile.achievements).sort(), ["epf", "klcc"]);
+    const again = await act(player, "takeBathroomBreak");
+    assert.equal(again.rewards, undefined);
+
+    const broke = await newPlayer({ cash: NAME_CARD_PRICE + 24, achievements: { epf: [ago(0)] }, counts: {}, event: {} });
+    assert.deepEqual((await act(broke, "orderNameCard", newName())).rewards.earned.map(({ id }) => id), ["maggi"]);
+  });
+
+  test("a database that cannot save the name charges nothing", async () => {
+    const apiSees = async (there) => {
+      const nobody = { p_user: randomUUID(), p_version: 1, p_profile: {}, p_items: [], p_kind: "", p_message: "" };
+      for (let tries = 0; tries < 100; tries += 1) {
+        const { error } = await admin.rpc("commit_rename", { ...nobody, p_achievements: {}, p_counts: {} });
+        if (there ? !error : error?.code === "PGRST202") return;
+        await sleep(100);
+      }
+      assert.fail("The API did not notice the change.");
+    };
+    const player = await rich();
+    const start = await saved(player);
+    try {
+      runSql("drop function public.commit_rename; notify pgrst, 'reload schema';");
+      await apiSees(false);
+      assert.equal((await act(player, "orderNameCard", newName())).message.key, "err.databaseOutdated");
+      assert.deepEqual(await saved(player), start);
+    } finally {
+      runSql(UPGRADE);
+      await apiSees(true);
+    }
+    // An older file put back its own commit_action, which knows nothing about names.
+    try {
+      runSql(execFileSync("git", ["show", "3ea4d61:supabase/upgrade.sql"], { encoding: "utf8" }));
+      const name = newName();
+      const result = await act(player, "orderNameCard", name);
+      assertPaidForName(start, await saved(player), [result], [name]);
+      assert.equal(result.ok, true);
+    } finally {
+      runSql(UPGRADE);
+      await apiSees(true);
+    }
+  });
+
+  test("players cannot call commit_rename", async () => {
+    const player = await rich();
+    const args = { p_user: player.id, p_version: 1, p_profile: {}, p_items: [], p_kind: "", p_message: "" };
+    const { error } = await player.client.rpc("commit_rename", { ...args, p_achievements: {}, p_counts: {} });
+    assert.equal(error?.code, "42501");
+  });
+});
+
 describe("login check", { concurrency: false }, () => {
-  const until = new Date(Date.now() + 3_600_000).toISOString();
-  const CALLS = {
-    commitCrime: ["poop-break"],
-    trainStat: ["strength", 1],
-    fightBoss: [1],
-    buyItem: [COFFEE],
-    consumeItem: [DESK_GADGETS],
-    escapeLockout: ["hospital", until],
-    equipItem: [STAPLER],
-    upgradeGear: [STAPLER],
-    sellItem: [STAPLER],
-    takeBathroomBreak: [],
-    chooseShowcase: [["snake"]],
-  };
   const open = (cookie, path = "/") =>
     fetch(`${APP}${path}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} });
   const goesTo = (response) =>
@@ -2106,11 +2405,15 @@ describe("login check", { concurrency: false }, () => {
   });
 
   test("every action uses the id in the token, not one sent beside it", async () => {
-    const ready = { cash: 5000, ...atLevel(5), energy: 100 };
+    const ready = { cash: NAME_CARD_PRICE, ...atLevel(5), energy: 100 };
     const victim = await newPlayer(ready);
     const start = await saved(victim);
     for (const [name, args] of Object.entries(CALLS)) {
-      const player = await newPlayer({ ...ready, ...(name === "escapeLockout" && { hospital_until: until }) });
+      const player = await newPlayer({
+        ...ready,
+        ...(name === "escapeLockout" && { hospital_until: HOUR_AHEAD }),
+        ...(name === "chooseName" && UNNAMED),
+      });
       const owned = { consumeItem: DESK_GADGETS, equipItem: STAPLER, upgradeGear: STAPLER, sellItem: STAPLER }[name];
       if (owned) {
         const row = { user_id: player.id, item_id: owned, quantity: 2 };
@@ -2121,7 +2424,7 @@ describe("login check", { concurrency: false }, () => {
       const cookie = cookieFor({ ...player.session, user });
       const result = await act({ cookie }, name, ...args, victim.id, { id: victim.id });
       assert.equal(result.ok, true, `${name}: ${result.message.key}`);
-      assert.equal((await saved(player)).logs, name === "chooseShowcase" ? 0 : 1, name);
+      assert.equal((await saved(player)).logs, ["chooseName", "chooseShowcase"].includes(name) ? 0 : 1, name);
       assert.deepEqual(await saved(victim), start, name);
     }
   });
@@ -2139,11 +2442,12 @@ describe("login check", { concurrency: false }, () => {
     }
   });
 
-  test("a new account without a save file gets one with its name", async () => {
+  test("a new account without a save file gets one, and is asked for a name", async () => {
     const player = await newPlayer();
     check(await admin.from("profiles").delete().eq("id", player.id));
     assert.equal((await open(player.cookie)).status, 200);
     const { profile } = await saved(player);
-    assert.equal(profile.username, player.session.user.email.split("@")[0]);
+    assert.equal(profile.name_key, null);
+    assert.equal(player.session.user.email.includes(profile.username), false);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/components/language-provider";
 import { PixelIcon } from "@/components/pixel-icons";
-import { SettingsButton } from "@/components/settings-modal";
+import { SettingsButton, SettingsModal } from "@/components/settings-modal";
 import { toErrorMessage } from "@/i18n/errors";
 
 export function SetupNotice({ detail }: { detail?: string }) {
@@ -34,6 +34,7 @@ export function SetupNotice({ detail }: { detail?: string }) {
           </>
         )}
       </section>
+      <SettingsModal />
     </main>
   );
 }

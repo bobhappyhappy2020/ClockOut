@@ -184,7 +184,12 @@ export type Boosts = {
 
 export type Profile = {
   id: string;
+  /** The display name the player chose. Before that it only fills the column: never show it. */
   username: string;
+  /** What makes the name unique, or null until the player has chosen one. See `nameKey`. */
+  name_key: string | null;
+  /** When the player last used a New Name Card, or null. */
+  renamed_at: string | null;
   cash: number;
   xp: number;
   level: number;

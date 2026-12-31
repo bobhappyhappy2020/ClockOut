@@ -12,7 +12,6 @@ export function LoginForm() {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [username, setUsername] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: Message } | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -25,10 +24,7 @@ export function LoginForm() {
         const { error } = await supabase.auth.signUp({
           email,
           password,
-          options: {
-            data: { username: username.trim() || email.split("@")[0] },
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
-          },
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
         });
         if (error) throw error;
         setMessage({ ok: true, text: { key: "login.created" } });
@@ -79,16 +75,6 @@ export function LoginForm() {
       </div>
 
       <form className="grid gap-4" onSubmit={onSubmit}>
-        {mode === "signup" ? (
-          <label className="field">
-            {t("login.username")}
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-            />
-          </label>
-        ) : null}
         <label className="field">
           {t("login.email")}
           <input

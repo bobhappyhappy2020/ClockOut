@@ -22,6 +22,14 @@ function ClockOutButton() {
   );
 }
 
+export function ClockOut() {
+  return (
+    <form action={signOutAction}>
+      <ClockOutButton />
+    </form>
+  );
+}
+
 export function Hud({ game }: { game: LiveSnapshot }) {
   const { lang, t } = useLanguage();
   const { profile } = game;
@@ -51,9 +59,7 @@ export function Hud({ game }: { game: LiveSnapshot }) {
           <div className="lg:hidden">
             <SettingsButton />
           </div>
-          <form action={signOutAction}>
-            <ClockOutButton />
-          </form>
+          <ClockOut />
         </div>
       </div>
       <Vitals game={game} />

@@ -20,6 +20,7 @@ import { useLanguage } from "@/components/language-provider";
 import { LockBanner } from "@/components/lock-banner";
 import { OfficeNav, type AreaId } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
+import { SettingsModal } from "@/components/settings-modal";
 import { StatusRail } from "@/components/status-rail";
 import { toErrorMessage } from "@/i18n/errors";
 import { bossName } from "@/i18n/message";
@@ -152,6 +153,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
           <StatusRail game={game} area={tab} />
         </div>
       </div>
+      <SettingsModal name={game.profile.username} />
       <div className="toast-slot" role="status">
         {levelUp ? (
           <div className="toast">

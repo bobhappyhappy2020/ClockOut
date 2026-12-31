@@ -212,10 +212,16 @@ describe("what earns each one", () => {
     assert.deepEqual(earnedBy(holding("broken-stapler"), {}, { ...win, key: "log.boss.lose" }), []);
     assert.deepEqual(earnedBy({ cash: 3 }, {}, { key: "log.breakTaken" }), []);
     assert.deepEqual(earnedBy({ cash: 3 }, {}, { key: "log.escape.bought" }), ["maggi"]);
+    assert.deepEqual(earnedBy({ cash: 3 }, {}, { key: "log.nameCard" }), ["maggi"]);
   });
 });
 
 describe("paying", () => {
+  test("cash the player had right before spending it counts as held", () => {
+    const player = { ...standing({ cash: 50_000 }), cashBefore: 100_000 };
+    assert.deepEqual(award(player, NOW).earned.map(({ id }) => id), ["epf", "klcc"]);
+  });
+
   test("each one pays once, and again only for a better border", () => {
     const player = standing({ counts: { breaks: 10 } });
     assert.deepEqual(award(player, NOW), { earned: [{ id: "toilet", borders: 1, upgraded: false }], cash: CASH.bronze });

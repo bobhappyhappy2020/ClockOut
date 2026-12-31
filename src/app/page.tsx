@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Dashboard } from "@/components/dashboard";
+import { NameGate } from "@/components/name-gate";
 import { SetupNotice } from "@/components/setup-notice";
 import { isSupabaseConfigured } from "@/lib/config";
 import { loadGameSnapshot } from "@/lib/game";
@@ -14,6 +15,9 @@ export default async function HomePage() {
   const result = await loadGameSnapshot();
   if (!result.ok && result.reason === "unauthenticated") {
     redirect("/login");
+  }
+  if (!result.ok && result.reason === "unnamed") {
+    return <NameGate />;
   }
   if (!result.ok) {
     return <SetupNotice detail={result.message} />;
