@@ -1,6 +1,7 @@
 import { encodeMessage, isMessageKey, type Message } from "@/i18n/message";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { clearLeftovers } from "@/lib/events";
+import type { PickedName } from "@/lib/display-name";
 import type { Loot } from "@/lib/gear";
 import { showcaseRefusal } from "@/lib/achievements";
 import { type Counts, type MemoGroup, countGroups } from "@/lib/memo-counts";
@@ -19,7 +20,7 @@ import type {
 } from "@/lib/types";
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day, event, boosts, achievements, counts, showcase";
+  "id, username, name_key, renamed_at, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day, event, boosts, achievements, counts, showcase";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -44,13 +45,11 @@ export async function requireUser() {
   return { error: null, user: { id }, supabase };
 }
 
-async function ensureProfile(userId: string, email: string | undefined, username?: string) {
+async function ensureProfile(userId: string) {
   const admin = createServiceClient();
-  const fallbackName =
-    username?.trim() || email?.split("@")[0] || "worker";
 
   const { error } = await admin.from("profiles").upsert(
-    { id: userId, username: fallbackName },
+    { id: userId, username: "worker" },
     { onConflict: "id", ignoreDuplicates: true },
   );
   if (error) {
@@ -69,6 +68,7 @@ function knownItems(items: Item[]): Item[] {
 /** Read only. Regen is worked out for display here; only actions save it. */
 export async function loadGameSnapshot(): Promise<
   | { ok: true; snapshot: GameSnapshot }
+  | { ok: false; reason: "unnamed" }
   | { ok: false; reason: "unconfigured" | "unauthenticated" | "error"; message: string }
 > {
   if (!isSupabaseConfigured()) {
@@ -111,13 +111,7 @@ export async function loadGameSnapshot(): Promise<
           "No profile row yet. Apply supabase/schema.sql and set SUPABASE_SERVICE_ROLE_KEY.",
       };
     }
-    await ensureProfile(
-      account.id,
-      account.email,
-      typeof account.user_metadata?.username === "string"
-        ? account.user_metadata.username
-        : undefined,
-    );
+    await ensureProfile(account.id);
     const retry = await supabase
       .from("profiles")
       .select(PROFILE_COLUMNS)
@@ -128,6 +122,8 @@ export async function loadGameSnapshot(): Promise<
       return { ok: false, reason: "error", message: "Could not create a profile." };
     }
   }
+
+  if (!profile.name_key) return { ok: false, reason: "unnamed" };
 
   const now = Date.now();
   const regen = applyRegen(toCurrentCurve(profile as Profile), now);
@@ -234,19 +230,20 @@ export async function countOldMemos(userId: string, items: Item[]): Promise<Coun
 }
 
 /**
- * Puts these achievements on the desk, or says why not. The only change saved
- * without commit_action, because it is not an action and leaves no memo. It
- * needs no version either: an achievement that is earned stays earned.
+ * Puts these achievements on the desk, or says why not. Saved without
+ * commit_action, because it is not an action and leaves no memo. It needs no
+ * version either: an achievement that is earned stays earned.
  */
 export async function saveShowcase(userId: string, ids: string[]): Promise<Message | null> {
   const admin = createServiceClient();
   const { data, error } = await admin
     .from("profiles")
-    .select("achievements")
+    .select("name_key, achievements")
     .eq("id", userId)
     .maybeSingle();
   if (error) throw dbError(error);
   if (!data) throw new Error("Profile not found.");
+  if (!data.name_key) return { key: "err.nameFirst" };
   const refused = showcaseRefusal(data.achievements, ids);
   if (refused) return refused;
   const saved = await admin.from("profiles").update({ showcase: ids }).eq("id", userId);
@@ -273,15 +270,19 @@ export function blockedByStatus({
  * Saves the profile, the item changes and the memo together, or none of them.
  * Returns false when the player changed after `profile` was loaded. What was
  * earned goes apart from the profile, so that a database that cannot store it
- * refuses the save. The profile's cash already has the rewards in it.
+ * refuses the save. The profile's cash already has the rewards in it. Only
+ * `renamed` saves the name, through a function of its own for the same reason:
+ * without it, the save is refused instead of charging for a name that stays.
  */
 export async function commitAction(
   { achievements, counts, ...profile }: Profile,
   kind: string,
   message: Message,
   items: ItemChange[] = [],
+  renamed = false,
 ): Promise<boolean> {
-  const { data, error } = await createServiceClient().rpc("commit_action", {
+  const save = renamed ? "commit_rename" : "commit_action";
+  const { data, error } = await createServiceClient().rpc(save, {
     p_user: profile.id,
     p_version: profile.version,
     p_profile: profile,
@@ -298,4 +299,25 @@ export async function commitAction(
   });
   if (error) throw dbError(error);
   return data === true;
+}
+
+/**
+ * Gives a player without a name the one `readName` accepted. The unique index
+ * lets a single player have it, and the filter only finds one who has none.
+ */
+export async function saveName(userId: string, { name, key }: PickedName): Promise<Message | null> {
+  const admin = createServiceClient();
+  const { data, error } = await admin
+    .from("profiles")
+    .update({ username: name, name_key: key })
+    .eq("id", userId)
+    .is("name_key", null)
+    .select("id");
+  if (error) throw dbError(error);
+  if (data.length > 0) return null;
+
+  const found = await admin.from("profiles").select("id").eq("id", userId).maybeSingle();
+  if (found.error) throw dbError(found.error);
+  if (!found.data) throw new Error("Profile not found.");
+  return { key: "name.have" };
 }

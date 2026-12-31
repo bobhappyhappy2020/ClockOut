@@ -325,6 +325,41 @@ begin
 end;
 $$;
 
+-- Saves an action that also changes the player's name, with the same arguments. A
+-- commit_action from an older file would take the cash and leave the name alone,
+-- so this has a name of its own: without it, the save is refused.
+create or replace function public.commit_rename(
+  p_user uuid,
+  p_version bigint,
+  p_profile jsonb,
+  p_items jsonb,
+  p_kind text,
+  p_message text,
+  p_achievements jsonb,
+  p_counts jsonb
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if not public.commit_action(
+    p_user, p_version, p_profile, p_items, p_kind, p_message, p_achievements, p_counts
+  ) then
+    return false;
+  end if;
+
+  update public.profiles set
+    username = p_profile ->> 'username',
+    name_key = p_profile ->> 'name_key',
+    renamed_at = (p_profile ->> 'renamed_at')::timestamptz
+  where id = p_user;
+
+  return true;
+end;
+$$;
+
 -- Every memo of one player, for counting. Memos that only differ in their numbers
 -- come back as one, with 0 for each number, so thousands of them stay a short
 -- list. minutes: when they were written, in minutes since midnight UTC.
@@ -354,6 +389,8 @@ revoke execute on function public.commit_action(uuid, bigint, jsonb, integer, in
   from public, anon, authenticated;
 revoke execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
   from public, anon, authenticated;
+revoke execute on function public.commit_rename(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
+  from public, anon, authenticated;
 revoke execute on function public.record_beaten_floors(uuid) from public, anon, authenticated;
 revoke execute on function public.group_memos(uuid) from public, anon, authenticated;
 revoke execute on function public.bump_profile_version() from public, anon, authenticated;
@@ -362,6 +399,8 @@ grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text,
 grant execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   to service_role;
 grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
+  to service_role;
+grant execute on function public.commit_rename(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
   to service_role;
 grant execute on function public.record_beaten_floors(uuid) to service_role;
 grant execute on function public.group_memos(uuid) to service_role;
@@ -609,6 +648,18 @@ given as (
 update public.player_inventory as i set quantity = 0
 from moved as m
 where i.user_id = m.user_id and i.item_id = m.old_id;
+
+-- 12. Everyone picks a display name the next time they play. Nobody has one yet, so
+--     name_key starts empty for all. Clearing it by hand makes a player pick again.
+
+-- Display names. username holds the name. name_key is what makes it unique, worked
+-- out by src/lib/display-name.ts, and stays null until the player has chosen one.
+-- renamed_at is when the last New Name Card was used.
+alter table public.profiles
+  add column if not exists name_key text,
+  add column if not exists renamed_at timestamptz;
+
+create unique index if not exists profiles_name_key_idx on public.profiles (name_key);
 
 -- Make the Data API notice the new columns and function right away.
 notify pgrst, 'reload schema';

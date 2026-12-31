@@ -16,6 +16,7 @@ import {
 import { resolveFight } from "@/lib/combat";
 import { fightCost } from "@/lib/costs";
 import { crimeChance, getCrime } from "@/lib/crimes";
+import { planRename, readName } from "@/lib/display-name";
 import { profileEffects } from "@/lib/effects";
 import { eventCash, eventLoot, eventThrow } from "@/lib/events";
 import { formatMs } from "@/lib/format-ms";
@@ -38,6 +39,7 @@ import {
   loadBosses,
   loadMutablePlayer,
   requireUser,
+  saveName,
   saveShowcase,
 } from "@/lib/game";
 import {
@@ -92,6 +94,8 @@ type Turn =
       items?: ItemChange[];
       effects?: ActionEffects;
       fight?: FightReport;
+      /** The profile has a new name to save. */
+      renamed?: boolean;
     };
 
 function refuse(
@@ -123,6 +127,10 @@ async function takeTurn(
         await new Promise((done) => setTimeout(done, Math.random() * 40 * attempt));
       }
       const player = await loadMutablePlayer(auth.user.id);
+      if (!player.profile.name_key) {
+        revalidatePath("/");
+        return { ok: false, message: { key: "err.nameFirst" } };
+      }
       const before = { ...player.profile };
       const turn = await play(player);
       if ("refused" in turn) {
@@ -130,7 +138,7 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, success, items = [], fight } = turn;
+      const { kind, success, items = [], fight, renamed } = turn;
       const { leftovers } = player;
       const played = withLevelUp(
         { ...turn.message, more: [...(turn.message.more ?? []), ...leftovers.notes] },
@@ -138,12 +146,12 @@ async function takeTurn(
       );
       topUpNerve(player.profile, player.now);
       const effects = { ...profileEffects(before, player.profile), ...turn.effects };
-      const rewards = await reward(player, played, items);
+      const rewards = await reward(player, played, items, before.cash);
       const message = rewards
         ? { ...played, more: [...(played.more ?? []), rewardMemo(rewards)] }
         : played;
       const changes = [...leftovers.items, ...items];
-      if (await commitAction(player.profile, kind, message, changes)) {
+      if (await commitAction(player.profile, kind, message, changes, renamed)) {
         revalidatePath("/");
         return {
           ok: true,
@@ -166,12 +174,14 @@ async function reward(
   { profile, items, inventory, now }: Player,
   memo: Message,
   changes: ItemChange[],
+  cashBefore: number,
 ): Promise<Rewards | undefined> {
   const past = !profile.counts && !Object.keys(profile.achievements).length;
   const counts = profile.counts ? { ...profile.counts } : await countOldMemos(profile.id, items);
   countMemo(counts, memo, items, [now]);
   profile.counts = counts;
-  const rewards = award({ profile, items, inventory: withChanges(inventory, changes), memo }, now);
+  const owned = withChanges(inventory, changes);
+  const rewards = award({ profile, items, inventory: owned, memo, cashBefore }, now);
   return rewards ? { ...rewards, past } : undefined;
 }
 
@@ -197,6 +207,31 @@ export async function signOutAction() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");
+}
+
+/** Picks the player's first name, for free. No other action works before that. */
+export async function chooseName(name: string): Promise<ActionResult> {
+  try {
+    const auth = await requireUser();
+    if (!auth.user) throw new Error(auth.error);
+    const picked = readName(name);
+    if ("refused" in picked) return { ok: false, message: picked.refused };
+    const refused = await saveName(auth.user.id, picked);
+    revalidatePath("/");
+    if (refused) return { ok: false, message: refused };
+    return { ok: true, message: { key: "name.saved", params: { name: picked.name } } };
+  } catch (error) {
+    return { ok: false, message: toErrorMessage(error, "err.name") };
+  }
+}
+
+/** Buys a New Name Card and prints this name on it. A name that is refused costs nothing. */
+export async function orderNameCard(name: string): Promise<ActionResult> {
+  return takeTurn("err.name", ({ profile, now }) => {
+    const result = planRename(profile, name, now);
+    if ("refused" in result) return result;
+    return { kind: "shop", success: true, renamed: true, ...result };
+  });
 }
 
 export async function commitCrime(crimeId: string): Promise<ActionResult> {

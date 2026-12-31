@@ -7,6 +7,7 @@ import { EscapeButton } from "@/components/escape-button";
 import { EventStay } from "@/components/event-card";
 import { DropChance, GearEffectLines, RarityBadge, UpgradeBadge } from "@/components/gear-details";
 import { useLanguage } from "@/components/language-provider";
+import { NameCard } from "@/components/name-card";
 import { PixelIcon, hasSprite } from "@/components/pixel-icons";
 import { itemBlurb, itemName } from "@/i18n/message";
 import { activeEvent, isEventItem } from "@/lib/events";
@@ -290,6 +291,7 @@ export function AreaPantry({ game }: { game: LiveSnapshot }) {
         {snacks.map((item) => (
           <ItemCard key={item.id} item={item} game={game} />
         ))}
+        <NameCard game={game} />
       </div>
       <h2 className="label">{t("shop.loot")}</h2>
       <div className="card-grid">

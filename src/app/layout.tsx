@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { fontVariables } from "@/app/fonts";
 import { LanguageProvider } from "@/components/language-provider";
-import { SettingsModal } from "@/components/settings-modal";
 import "./globals.css";
 
 // The page title is rendered by LanguageProvider so it can follow the language.
@@ -25,7 +24,6 @@ export default function RootLayout({
       <body>
         <LanguageProvider>
           {children}
-          <SettingsModal />
         </LanguageProvider>
       </body>
     </html>

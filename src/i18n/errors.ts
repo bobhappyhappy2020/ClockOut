@@ -4,6 +4,7 @@ const KNOWN: Array<[RegExp, MessageKey]> = [
   [/^SUPABASE_SERVICE_ROLE_KEY has role/, "err.serviceRoleWrong"],
   [/^SUPABASE_SERVICE_ROLE_KEY is/, "err.serviceRoleMissing"],
   [/^column [\w.]+ does not exist|^Could not find the .* in the schema cache/, "err.databaseOutdated"],
+  [/"profiles_name_key_idx"/, "name.taken"],
   [/^No profile row yet/, "err.noProfileSetup"],
   [/^Not signed in/, "err.signedOut"],
   [/^Supabase is not configured|^Supabase environment variables/, "err.unconfigured"],

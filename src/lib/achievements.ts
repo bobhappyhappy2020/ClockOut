@@ -42,7 +42,14 @@ export const CASH: Record<Rarity | Tier, number> = {
 const BROKE = 25;
 
 /** A player right after an action. `memo` is what that action wrote, and missing on the page. */
-type Standing = { profile: Profile; items: Item[]; inventory: InventoryRow[]; memo?: Message };
+type Standing = {
+  profile: Profile;
+  items: Item[];
+  inventory: InventoryRow[];
+  memo?: Message;
+  /** What the player had until that action. Cash counts as held even if the action spent it. */
+  cashBefore?: number;
+};
 type Value = (standing: Standing) => number;
 
 /**
@@ -90,7 +97,7 @@ const yes = (done: boolean) => (done ? 1 : 0);
 /** From the memos. See `countMemo`. */
 const counted = (name: string): Value => ({ profile }) => profile.counts?.[name] ?? 0;
 const level: Value = ({ profile }) => profile.level;
-const cash: Value = ({ profile }) => profile.cash;
+const cash: Value = ({ profile, cashBefore = 0 }) => Math.max(profile.cash, cashBefore);
 const beat = (floor: number): Value => ({ profile }) => yes(hasBeaten(profile, floor));
 /** How many of it the event that ran last brought. */
 const fromEvent = (slug: string): Value => ({ profile }) => profile.event.got?.[slug] ?? 0;
@@ -104,8 +111,9 @@ const ownedGear = ({ items, inventory }: Standing) =>
 const fewestWins: Value = ({ profile, items }) =>
   Math.min(...bossGear(items).map(({ floor }) => profile.boss_wins[floor ?? 0] ?? 0));
 
+const PURCHASES = ["log.shop.buy", "log.escape.bought", "log.nameCard"];
 const spentTheLast: Value = ({ profile, memo }) =>
-  yes(["log.shop.buy", "log.escape.bought"].includes(memo?.key ?? "") && profile.cash < BROKE);
+  yes(PURCHASES.includes(memo?.key ?? "") && profile.cash < BROKE);
 
 const staplerToTheBoard: Value = ({ profile, items, memo }) => {
   const weapon = items.find(({ id }) => id === profile.equipped_weapon_id);

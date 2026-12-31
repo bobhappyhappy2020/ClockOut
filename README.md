@@ -71,6 +71,19 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - Leaving the Burnout Ward or HR Detention is one action, `escapeLockout`: it uses an owned Fake MC or Efficient Pill, or buys and uses one in the same save. The button sends the end time of the lockout it was shown for, so a late click is refused instead of paying for a lockout that is already over.
 - To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly. If it can earn [achievements](#achievements), they follow from its memo and the profile.
 
+## Display names
+
+After login, a player without a display name only sees `src/components/name-gate.tsx`, and `takeTurn` refuses every action. Sign-up does not ask for a name, so this is the only place that does. It applies to everyone who played before names were chosen, too.
+
+- **The rules** are in `src/lib/display-name.ts`. The server decides with them and the browser runs the same file. The lengths, the price of a New Name Card and the wait between two are constants at the top.
+- **Blocked words** are the lists in `src/lib/blocked-names.ts`. Edit them there; `tests/display-name.test.mjs` checks that ordinary names still pass.
+- **Unique:** `profiles.name_key` is the name without capitals and separators, and with look-alikes such as `0` and `O` made the same. Its unique index decides who gets a name that two players send together. It is null until a name is chosen.
+- **Changing it** takes a New Name Card from the Pantry (`src/components/name-card.tsx`). It is bought and used in one action, `orderNameCard`, so it is not an item and never in the bag. A name that is refused costs nothing. The old name is free again right away.
+- **The wait** counts from the last card, `profiles.renamed_at`. The free first name does not start it.
+- **Saving a card** goes through `commit_rename`, which is `commit_action` plus the name. It has a name of its own so that a database that cannot save the name refuses the whole action instead of only taking the cash.
+- **A bad name that got through:** set that player's `name_key` to null in the Supabase table editor. They have to pick a new one before they can go on, free and without a wait.
+- **`username` without a `name_key`** is a placeholder, often the front of an email. Never show it to anyone.
+
 ## Bars
 
 Pointing at a bar, tapping it, or focusing it with the keyboard shows when it will be full and when the next point comes. `src/lib/bar-refill.ts` works that out from the rules in `src/lib/regen.ts`.
@@ -157,7 +170,7 @@ The SQL only adds the items. Nothing starts before the dates in the code say so.
 - **When it is paid:** `takeTurn` checks the whole list after every action. The date goes into `profiles.achievements` in the same save as the cash and the action, and a date means it is paid. They are arguments of their own in `commit_action`, so a database that cannot store them refuses the save: running an older `upgrade.sql` later can never make anything pay twice. The list is checked before the cash is added, so a reward never earns the next one in the same action.
 - **What it counts:** most look at the profile and the gear. What only the memos remember is in `profiles.counts`, and `countMemo` in `src/lib/memo-counts.ts` is the one place that says what a memo counts as.
 - **Past play:** `counts` is empty until a player's next action, which counts all their old memos once and pays what they add up to. `group_memos` in the database sends equal memos as one, so thousands stay fast. A save by a server from before achievements empties `counts` again, and the next action counts from the start. Nothing is paid twice, because the dates stay.
-- **The desk:** `profiles.showcase` holds up to five earned ones. `chooseShowcase` is the only change that is not saved by `commit_action`, because it is not an action and leaves no memo.
+- **The desk:** `profiles.showcase` holds up to five earned ones. `chooseShowcase` is not saved by `commit_action`, because it is not an action and leaves no memo.
 - **Changing a goal or an amount** only affects players who have not earned it yet.
 
 To add an achievement:

@@ -30,8 +30,11 @@ export function SettingsButton({ withLabel = false }: { withLabel?: boolean }) {
   );
 }
 
-/** Rendered once in the root layout. Escape and focus return come from <dialog>. */
-export function SettingsModal() {
+/**
+ * Every screen with a `SettingsButton` renders one, and the game passes the
+ * player's name. Escape and focus return come from <dialog>.
+ */
+export function SettingsModal({ name }: { name?: string }) {
   const { lang, setLang, t } = useLanguage();
   return (
     <dialog
@@ -71,6 +74,13 @@ export function SettingsModal() {
           <p className="muted mt-4 text-sm">{t("settings.languageHint")}</p>
           <p className="muted text-sm">{t("settings.saved")}</p>
         </fieldset>
+        {name ? (
+          <div className="mt-5">
+            <h3 className="label">{t("name.field")}</h3>
+            <p className="mt-2 font-semibold wrap-anywhere">{name}</p>
+            <p className="muted text-sm">{t("name.settings", { item: t("nameCard.name") })}</p>
+          </div>
+        ) : null}
         <button className="key key-yellow mt-6 key-wide">{t("settings.done")}</button>
       </form>
     </dialog>

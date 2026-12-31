@@ -4,7 +4,7 @@ import { useLanguage } from "@/components/language-provider";
 import { LoginForm } from "@/components/login-form";
 import { AREAS } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
-import { SettingsButton } from "@/components/settings-modal";
+import { SettingsButton, SettingsModal } from "@/components/settings-modal";
 import type { MessageKey } from "@/i18n/message";
 
 const LINEUP = ["avatar", "boss-1", "boss-3", "boss-5", "boss-7", "boss-10"] as const;
@@ -56,6 +56,7 @@ export function LoginView({ notice }: { notice: LoginNotice | null }) {
           <p className="muted text-sm">{t("login.gateHint")}</p>
         </section>
       </div>
+      <SettingsModal />
     </main>
   );
 }
