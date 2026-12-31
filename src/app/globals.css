@@ -1601,8 +1601,10 @@
   }
 
   .ach-foot {
+    bottom: -1.25rem;
     align-items: center;
-    margin-top: 1rem;
+    margin-block: 1rem -1.25rem;
+    padding-bottom: 1.25rem;
   }
 
   .ach-foot > p {
@@ -1641,6 +1643,7 @@
     inset: calc(env(safe-area-inset-top) + 0.75rem) 0.75rem auto;
     z-index: 50;
     display: grid;
+    gap: 0.6rem;
     justify-items: center;
     pointer-events: none;
   }

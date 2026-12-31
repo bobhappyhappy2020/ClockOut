@@ -235,9 +235,9 @@ export function Achievements({ game }: { game: LiveSnapshot }) {
         }}
       >
         <form method="dialog" className="modal-body">
-          <header className="flex items-center gap-3">
+          <header className="flex items-center gap-2">
             <PixelIcon name="trophy" size={24} />
-            <h2 id="achievements-title" className="heading grow text-xl">
+            <h2 id="achievements-title" className="heading grow text-lg">
               {t("ach.title")}
             </h2>
             <button className="key key-slate key-icon shrink-0" aria-label={t("settings.close")}>
