@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { toErrorMessage } from "@/i18n/errors";
 import type { Message, MessageKey } from "@/i18n/message";
+import { award, rewardMemo } from "@/lib/achievements";
 import {
   bossReward,
   bossWaitMs,
@@ -33,9 +34,11 @@ import {
   type Player,
   blockedByStatus,
   commitAction,
+  countOldMemos,
   loadBosses,
   loadMutablePlayer,
   requireUser,
+  saveShowcase,
 } from "@/lib/game";
 import {
   type Lockout,
@@ -53,6 +56,7 @@ import {
   takeDrink,
   withChanges,
 } from "@/lib/items";
+import { countMemo } from "@/lib/memo-counts";
 import {
   BATHROOM_COOLDOWN_MS,
   BATHROOM_HAPPY,
@@ -71,6 +75,7 @@ import type {
   Boss,
   FightReport,
   ItemChange,
+  Rewards,
   TrainStat,
 } from "@/lib/types";
 
@@ -102,7 +107,8 @@ function refuse(
  * profile in memory, then save everything at once. If another request saved
  * first, the unsaved result is thrown away and the action starts again from the
  * fresh row, so `play` must not write anything itself. It only adds the XP:
- * levels are worked out here, and so is what an event that is over left behind.
+ * levels and achievements are worked out here, and so is what an event that is
+ * over left behind.
  */
 async function takeTurn(
   fallback: MessageKey,
@@ -124,13 +130,18 @@ async function takeTurn(
         return { ok: false, message: turn.refused };
       }
 
-      const { kind, success, items = [], effects, fight } = turn;
+      const { kind, success, items = [], fight } = turn;
       const { leftovers } = player;
-      const message = withLevelUp(
+      const played = withLevelUp(
         { ...turn.message, more: [...(turn.message.more ?? []), ...leftovers.notes] },
         player.profile,
       );
       topUpNerve(player.profile, player.now);
+      const effects = { ...profileEffects(before, player.profile), ...turn.effects };
+      const rewards = await reward(player, played, items);
+      const message = rewards
+        ? { ...played, more: [...(played.more ?? []), rewardMemo(rewards)] }
+        : played;
       const changes = [...leftovers.items, ...items];
       if (await commitAction(player.profile, kind, message, changes)) {
         revalidatePath("/");
@@ -138,8 +149,9 @@ async function takeTurn(
           ok: true,
           success,
           message,
-          effects: { ...profileEffects(before, player.profile), ...effects },
+          effects,
           fight,
+          rewards,
         };
       }
     }
@@ -147,6 +159,20 @@ async function takeTurn(
   } catch (error) {
     return { ok: false, message: toErrorMessage(error, fallback) };
   }
+}
+
+/** Counts the memo, and the old ones the first time, and pays what the player has earned. */
+async function reward(
+  { profile, items, inventory, now }: Player,
+  memo: Message,
+  changes: ItemChange[],
+): Promise<Rewards | undefined> {
+  const past = !profile.counts && !Object.keys(profile.achievements).length;
+  const counts = profile.counts ? { ...profile.counts } : await countOldMemos(profile.id, items);
+  countMemo(counts, memo, items, [now]);
+  profile.counts = counts;
+  const rewards = award({ profile, items, inventory: withChanges(inventory, changes), memo }, now);
+  return rewards ? { ...rewards, past } : undefined;
 }
 
 function named(name: string, ref: string, value: string): Pick<Message, "params" | "refs"> {
@@ -497,4 +523,18 @@ export async function takeBathroomBreak(): Promise<ActionResult> {
     profile.bathroom_ready_at = new Date(now + BATHROOM_COOLDOWN_MS).toISOString();
     return { kind: "break", success: true, message: { key: "log.breakTaken", more: [gained] } };
   });
+}
+
+/** Puts these achievements on the desk, in this order. */
+export async function chooseShowcase(ids: string[]): Promise<ActionResult> {
+  try {
+    const auth = await requireUser();
+    if (!auth.user) throw new Error(auth.error);
+    const refused = await saveShowcase(auth.user.id, ids);
+    if (refused) return { ok: false, message: refused };
+    revalidatePath("/");
+    return { ok: true, message: { key: "ach.saved" } };
+  } catch (error) {
+    return { ok: false, message: toErrorMessage(error, "err.save") };
+  }
 }

@@ -30,10 +30,12 @@ export function copiesOf(
 export function withChanges(inventory: InventoryRow[], changes: ItemChange[]): InventoryRow[] {
   if (!changes.length) return inventory;
   const next = inventory.map((row) => ({ ...row }));
-  for (const { id, delta } of changes) {
+  for (const { id, delta, upgraded } of changes) {
     const row = next.find((known) => known.item_id === id);
-    if (row) row.quantity += delta;
-    else next.push({ user_id: "", item_id: id, quantity: delta, dropped: 0, upgrades: 0 });
+    if (row) {
+      row.quantity += delta;
+      row.upgrades += upgraded ? 1 : 0;
+    } else next.push({ user_id: "", item_id: id, quantity: delta, dropped: 0, upgrades: 0 });
   }
   return next;
 }

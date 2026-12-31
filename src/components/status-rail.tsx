@@ -74,7 +74,7 @@ export function StatusRail({ game, area }: { game: LiveSnapshot; area: AreaId })
       </section>
       <section className="sticky-note rail-memo">
         <h2 className="label">{t("rail.memo")}</h2>
-        <MemoList logs={game.logs} now={game.now} limit={5} />
+        <MemoList logs={game.logs} now={game.now} />
       </section>
     </aside>
   );

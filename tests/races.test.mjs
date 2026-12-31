@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,6 +19,7 @@ import "./src-alias.mjs";
 
 const { activeEvent } = await import("../src/lib/events.ts");
 const { dayEnd, dayStart } = await import("../src/lib/game-day.ts");
+const { ACHIEVEMENTS, CASH, SHOWCASE_SIZE } = await import("../src/lib/achievements.ts");
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const API = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
@@ -76,6 +77,11 @@ function eventUsedUp() {
   return { from: event.from, day: "9999-12-31", today: all, got: all, misses: {} };
 }
 
+/** Everything earned long ago, so the tests that are not about achievements see no extra cash. */
+const ALL_EARNED = Object.fromEntries(
+  ACHIEVEMENTS.map(({ id, goals }) => [id, goals.map(() => "2026-12-31T00:00:00.000Z")]),
+);
+
 /** `xp_curve: 1` makes a player from before the XP curve changed. */
 async function newPlayer(changes = {}) {
   count += 1;
@@ -83,9 +89,13 @@ async function newPlayer(changes = {}) {
   check(await admin.auth.admin.createUser({ ...credentials, email_confirm: true }));
   const client = createClient(API, ANON_KEY, { auth });
   const { session, user } = check(await client.auth.signInWithPassword(credentials));
-  check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), ...changes }).eq("id", user.id));
+  check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), achievements: ALL_EARNED, ...changes }).eq("id", user.id));
   return { id: user.id, client, session, cookie: cookieFor(session) };
 }
+
+const runSql = (sql) =>
+  execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"], { input: sql, stdio: "pipe" });
+const UPGRADE = readFileSync(new URL("../supabase/upgrade.sql", import.meta.url), "utf8");
 
 /** A token the stack really signed, for any player and expiry. */
 async function signed(id, exp) {
@@ -127,7 +137,8 @@ async function act(player, name, ...args) {
   });
   const line = (await response.text()).match(/^1:(\{.*\})$/m);
   assert.ok(line, `${name} did not return a result (HTTP ${response.status})`);
-  return JSON.parse(line[1]);
+  // React sends `undefined` as this text.
+  return JSON.parse(line[1], (_, value) => (value === "$undefined" ? undefined : value));
 }
 
 const times = (n, run) => Promise.all(Array.from({ length: n }, (_, index) => run(index)));
@@ -1116,10 +1127,7 @@ describe("gear", { concurrency: false }, () => {
     for (const player of [early, later, legend]) await owns(player, both);
     await owns(starter, [[STAPLER, 1]]);
 
-    const file = new URL("../supabase/upgrade.sql", import.meta.url).pathname;
-    const upgrade = () =>
-      execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
-    upgrade();
+    runSql(UPGRADE);
 
     const slots = ({ profile }) => [profile.equipped_weapon_id, profile.equipped_armor_id];
     const all = [early, later, legend, starter, counted, manager, champion];
@@ -1153,7 +1161,7 @@ describe("gear", { concurrency: false }, () => {
     assert.deepEqual(after[5].profile.boss_wins, beaten(5));
     assert.deepEqual(after[6].profile.boss_wins, beaten(10));
 
-    upgrade();
+    runSql(UPGRADE);
     assert.deepEqual(await Promise.all(all.map(saved)), after);
   });
 });
@@ -1307,6 +1315,260 @@ describe("spares and loot", { concurrency: false }, () => {
     } finally {
       await admin.from("player_inventory").delete().eq("item_id", id);
       await admin.from("items").delete().eq("id", id);
+    }
+  });
+});
+
+describe("achievements", { concurrency: false }, () => {
+  /** A player who has earned nothing, with every memo counted. */
+  const fresh = (changes = {}) => newPlayer({ achievements: {}, counts: {}, event: {}, ...changes });
+  const earnedIn = (results) =>
+    results.flatMap(({ rewards }) => rewards?.earned.map(({ id }) => id) ?? []);
+  const paidIn = (results) => results.reduce((sum, { rewards }) => sum + (rewards?.cash ?? 0), 0);
+  /** What the saved dates say was paid. */
+  const worth = ({ profile }) =>
+    Object.entries(profile.achievements).reduce((sum, [id, dates]) => {
+      const { rarity } = ACHIEVEMENTS.find((known) => known.id === id);
+      return sum + dates.reduce((all, _, border) => all + CASH[rarity ?? ["bronze", "silver", "gold"][border]], 0);
+    }, 0);
+
+  /** Every achievement was paid once, and nothing else changed the cash. */
+  function assertPaidOnce(start, end, results) {
+    const paid = paidIn(results);
+    assert.equal(end.profile.cash, start.profile.cash + total(results, "cash") + paid, "cash");
+    assert.equal(worth(end) - worth(start), paid, "dates");
+    assert.equal(end.logs - start.logs, results.filter(({ ok }) => ok).length, "memos");
+  }
+
+  async function writeMemos(player, memos) {
+    for (let at = 0; at < memos.length; at += 1000) {
+      const rows = memos.slice(at, at + 1000).map((memo) => ({
+        user_id: player.id,
+        kind: "test",
+        created_at: "2026-12-30T12:00:00+08:00",
+        ...(typeof memo === "string" ? { message: memo } : memo),
+      }));
+      check(await admin.from("action_logs").insert(rows));
+    }
+  }
+
+  test("20 parallel actions reach one goal and are paid once", async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const player = await fresh({ counts: { slack: 74 }, nerve: 50, nerve_max: 50 });
+      const start = await saved(player);
+      const results = await times(20, () => act(player, "commitCrime", "poop-break"));
+      const end = await saved(player);
+      assertPaidOnce(start, end, results);
+      assert.deepEqual(earnedIn(results).filter((id) => id === "snake"), ["snake"]);
+      assert.equal(end.profile.achievements.snake.length, 1);
+      const won = results.filter(({ ok, success }) => ok && success).length;
+      assert.equal(end.profile.counts.slack, 74 + won);
+    }
+  });
+
+  test("different actions that earn different ones each pay once", async () => {
+    for (let round = 0; round < 6; round += 1) {
+      const player = await fresh({
+        ...{ strength: 109, defense: 99, speed: 100, dexterity: 100, floor_unlocked: 1 },
+        ...{ energy: 100, cash: 200, counts: { breaks: 9, drinks: 29 }, level: 4, xp: 40 * 4 * 3 },
+      });
+      check(await admin.from("player_inventory").insert({ user_id: player.id, item_id: COFFEE, quantity: 1 }));
+      const start = await saved(player);
+      const calls = [
+        ["takeBathroomBreak"], ["takeBathroomBreak"], ["consumeItem", COFFEE], ["consumeItem", COFFEE],
+        ["trainStat", "defense", 1], ["fightBoss", 1], ["fightBoss", 1],
+      ];
+      const results = await Promise.all(calls.map((call) => act(player, ...call)));
+      const end = await saved(player);
+      assertPaidOnce(start, end, results);
+      const expected = ["five-minutes", "kopi", "tabs", "toilet"];
+      assert.deepEqual(earnedIn(results).sort(), expected);
+      assert.deepEqual(Object.keys(end.profile.achievements).sort(), expected);
+    }
+  });
+
+  test("past play is credited once, however many actions ask for it together", async () => {
+    const memo = (key, rest) => JSON.stringify({ key, ...rest });
+    const drink = memo("log.item.use", { params: { item: "Iced Americano" }, refs: { item: "item.iced-americano.name" } });
+    const memos = [
+      ...Array.from({ length: 2000 }, (_, n) =>
+        memo("crime.poop-break.success", { more: [{ key: "log.crime.gain", params: { cash: 6 + (n % 8), xp: 4 } }] })),
+      ...Array.from({ length: 1500 }, (_, n) => `Pretend Busy succeeded (88%). +$${n}, +8 XP.`),
+      ...Array.from({ length: 160 }, () => memo("log.breakTaken")),
+      ...Array.from({ length: 1200 }, (_, n) => memo("log.boss.win", { params: { boss: "x", cash: n, xp: 1 } })),
+      ...Array.from({ length: 35 }, () => drink),
+      memo("log.boss.lose"),
+      { message: memo("crime.sneak-out.success"), created_at: "2026-12-30T17:55:00+08:00" },
+      "Something no version of the game wrote",
+    ];
+    const boss_wins = Object.fromEntries(BOSSES.slice(0, 6).map(({ floor }) => [floor, 200]));
+    for (let round = 0; round < 3; round += 1) {
+      const player = await fresh({ counts: null, ...atLevel(12), boss_wins, floor_unlocked: 7, cash: 500 });
+      await writeMemos(player, memos);
+      const start = await saved(player);
+      const results = await times(12, (index) =>
+        index % 3 === 0 ? act(player, "takeBathroomBreak") : act(player, "buyItem", index % 3 === 1 ? COFFEE : DESK_GADGETS),
+      );
+      const end = await saved(player);
+      // The first 1,000 memos are all that an API request may read.
+      const logs = async () => (await admin.from("action_logs").select("*", { count: "exact", head: true }).eq("user_id", player.id)).count;
+      assert.equal(await logs(), memos.length + results.filter(({ ok }) => ok).length);
+      assertPaidOnce({ ...start, logs: 0 }, { ...end, logs: results.filter(({ ok }) => ok).length }, results);
+      assert.deepEqual(Object.fromEntries(Object.entries(end.profile.achievements).map(([id, dates]) => [id, dates.length])), {
+        ...{ snake: 2, toilet: 2, squatter: 2, kopi: 1, chair: 1 },
+        ...{ confirmed: 1, "five-minutes": 1, barely: 1, rm12: 1, panadol: 1, lrt: 1 },
+      });
+      assert.equal(paidIn(results), 3 * 1100 + 200 + 100 + 100 + 200 + 500 + 200 + 500);
+      const credited = results.filter(({ rewards }) => rewards);
+      assert.equal(credited.length, 1);
+      assert.equal(credited[0].rewards.past, true);
+      assert.deepEqual(notes(credited[0], "log.achievements").map(({ params }) => params), [
+        { n: 11, cash: credited[0].rewards.cash },
+      ]);
+      const { counts } = end.profile;
+      assert.deepEqual([counts.slack, counts.wins, counts.drinks], [3501, 1200, 35]);
+      assert.equal(counts.breaks, 160 + results.filter(({ message }) => message.key === "log.breakTaken").length);
+    }
+  });
+
+  test("a server from before achievements keeps them, and its memos are counted later", async () => {
+    const achievements = { toilet: ["2027-01-01T00:00:00.000Z"] };
+    const player = await fresh({ achievements, counts: { breaks: 149 }, showcase: ["toilet"] });
+    await writeMemos(player, Array.from({ length: 149 }, () => JSON.stringify({ key: "log.breakTaken" })));
+    const { version } = (await saved(player)).profile;
+    const old = { p_user: player.id, p_version: version, p_profile: { xp_curve: 2, cash: 70 }, p_items: [] };
+    const p_message = JSON.stringify({ key: "log.breakTaken" });
+    assert.equal(check(await admin.rpc("commit_action", { ...old, p_kind: "break", p_message })), true);
+    const { profile } = await saved(player);
+    assert.deepEqual([profile.achievements, profile.counts, profile.showcase], [achievements, null, ["toilet"]]);
+
+    const start = await saved(player);
+    const results = await times(5, () => act(player, "buyItem", COFFEE));
+    const end = await saved(player);
+    assertPaidOnce(start, end, results);
+    assert.equal(end.profile.counts.breaks, 150);
+    assert.equal(end.profile.achievements.toilet.length, 2);
+  });
+
+  describe("with an older save function", { concurrency: false }, () => {
+    /** upgrade.sql of the last release without achievements. */
+    const older = execFileSync("git", ["show", "3ea4d61:supabase/upgrade.sql"], { encoding: "utf8" });
+    const signature = "public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)";
+    /** Waits until the API knows whether the save with achievements is there. */
+    async function apiSees(there) {
+      const nobody = { p_user: randomUUID(), p_version: 1, p_profile: {}, p_items: [], p_kind: "", p_message: "" };
+      for (let tries = 0; tries < 100; tries += 1) {
+        const { error } = await admin.rpc("commit_action", { ...nobody, p_achievements: {}, p_counts: {} });
+        if (there ? !error : error?.code === "PGRST202") return;
+        await sleep(100);
+      }
+      assert.fail("The API did not notice the change.");
+    }
+    after(async () => {
+      runSql(UPGRADE);
+      await apiSees(true);
+    });
+
+    test("an older upgrade.sql run after this one pays nothing twice", async () => {
+      runSql(older);
+      await apiSees(true);
+      for (const counts of [{ slack: 74 }, null]) {
+        const player = await fresh({ counts, cash: 20_000, nerve: 50, nerve_max: 50 });
+        if (!counts) await writeMemos(player, Array.from({ length: 74 }, () => JSON.stringify({ key: "crime.poop-break.success" })));
+        const start = await saved(player);
+        const results = await times(12, () => act(player, "commitCrime", "poop-break"));
+        for (let more = 0; more < 8; more += 1) results.push(await act(player, "commitCrime", "poop-break"));
+        const end = await saved(player);
+        assertPaidOnce(start, end, results);
+        assert.deepEqual(earnedIn(results).sort(), ["epf", "snake"]);
+        assert.deepEqual(Object.keys(end.profile.achievements).sort(), ["epf", "snake"]);
+      }
+    });
+
+    test("with only an older one, nothing is saved or paid", async () => {
+      runSql(`${older}\ndrop function ${signature};\nnotify pgrst, 'reload schema';`);
+      await apiSees(false);
+      const player = await fresh({ cash: 20_000, counts: { breaks: 9 } });
+      const start = await saved(player);
+      const results = await times(5, () => act(player, "takeBathroomBreak"));
+      results.push(await act(player, "buyItem", COFFEE));
+      for (const { ok, message, rewards } of results) {
+        assert.deepEqual([ok, message.key, rewards], [false, "err.databaseOutdated", undefined]);
+      }
+      assert.deepEqual(await saved(player), start);
+
+      runSql(UPGRADE);
+      await apiSees(true);
+      const again = await times(5, () => act(player, "takeBathroomBreak"));
+      assertPaidOnce(start, await saved(player), again);
+      assert.deepEqual(earnedIn(again).sort(), ["epf", "toilet"]);
+    });
+  });
+
+  test("reward cash does not earn the next one until another action", async () => {
+    const player = await fresh({ cash: 9_990, counts: { breaks: 9 } });
+    const first = await act(player, "takeBathroomBreak");
+    assert.deepEqual(earnedIn([first]), ["toilet"]);
+    assert.equal((await saved(player)).profile.cash, 10_090);
+    const second = await act(player, "trainStat", "speed", 1);
+    assert.deepEqual(earnedIn([second]), ["epf"]);
+    assert.equal(second.rewards.past, false);
+  });
+
+  test("secrets: the last $25, a stapler for the CEO, and the third upgrade", async () => {
+    const strong = { strength: 90_000, defense: 90_000, speed: 9_000, dexterity: 9_000 };
+    const broke = await fresh({ cash: 40 });
+    assert.deepEqual(earnedIn([await act(broke, "buyItem", COFFEE)]), ["maggi"]);
+
+    const equipped_weapon_id = STAPLER;
+    const ceo = await fresh({ ...strong, energy: 200, energy_max: 200, floor_unlocked: 10, equipped_weapon_id });
+    const row = { user_id: ceo.id, item_id: STAPLER, quantity: 2, upgrades: 2 };
+    check(await admin.from("player_inventory").insert(row));
+    const win = await act(ceo, "fightBoss", 10);
+    assert.equal(win.success, true);
+    assert.ok(earnedIn([win]).includes("stapler"));
+    assert.ok(earnedIn([win]).includes("board"));
+    const upgrades = await times(5, () => act(ceo, "upgradeGear", STAPLER));
+    assert.deepEqual(earnedIn(upgrades).filter((id) => id !== "epf"), ["final"]);
+  });
+
+  test("only earned achievements go on the desk, up to five", async () => {
+    const ids = ACHIEVEMENTS.slice(0, 7).map(({ id }) => id);
+    const achievements = Object.fromEntries(ids.map((id) => [id, ["2027-01-01T00:00:00.000Z"]]));
+    const player = await fresh({ achievements });
+    const five = ids.slice(0, SHOWCASE_SIZE);
+    assert.equal((await act(player, "chooseShowcase", five)).ok, true);
+    const start = await saved(player);
+    assert.deepEqual(start.profile.showcase, five);
+    for (const args of [
+      [ids.slice(0, 6)], [["stapler"]], [[ids[0], ids[0]]], [["made-up"]], [["__proto__"]], [[null]], [[[ids[0]]]],
+      [[{ id: ids[0] }]], [ids[0]], [{ 0: ids[0], length: 1 }], [null], ["$undefined"], [7], [],
+    ]) {
+      const result = await act(player, "chooseShowcase", ...args);
+      assert.deepEqual([result.ok, result.message.key], [false, "err.showcase"], JSON.stringify(args));
+    }
+    assert.deepEqual(await saved(player), start);
+    assert.equal((await act(player, "chooseShowcase", [])).ok, true);
+    assert.deepEqual((await saved(player)).profile.showcase, []);
+
+    const { error } = await player.client.from("profiles").update({ showcase: ["stapler"] }).eq("id", player.id);
+    assert.equal(error?.code, "42501");
+  });
+
+  test("choosing while playing loses neither", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const achievements = { toilet: ["2027-01-01T00:00:00.000Z"], epf: ["2027-01-01T00:00:00.000Z"] };
+      const player = await fresh({ achievements, cash: 1_000, counts: { slack: 74 } });
+      const start = await saved(player);
+      const picks = [["toilet"], ["epf"], ["epf", "toilet"]];
+      const [plays, chosen] = await Promise.all([
+        times(6, (index) => (index % 2 ? act(player, "buyItem", COFFEE) : act(player, "commitCrime", "poop-break"))),
+        times(3, (index) => act(player, "chooseShowcase", picks[index])),
+      ]);
+      const end = await saved(player);
+      assert.ok(chosen.every(({ ok }) => ok));
+      assert.ok(picks.some((ids) => ids.join() === end.profile.showcase.join()));
+      assertPaidOnce(start, end, plays);
     }
   });
 });
@@ -1568,15 +1830,20 @@ describe("saving", () => {
       ...changes,
     });
 
+  const saveEarned = (client, player) =>
+    save(client, player, { p_achievements: {}, p_counts: {} });
+
   test("players cannot call commit_action", async () => {
     const player = await newPlayer();
     const start = await saved(player);
     for (const client of [player.client, createClient(API, ANON_KEY, { auth })]) {
-      for (const run of [save, commit]) {
+      for (const run of [save, commit, saveEarned]) {
         assert.equal((await run(client, player)).error?.code, "42501");
       }
-      const { error } = await client.rpc("record_beaten_floors", { p_user: player.id });
-      assert.equal(error?.code, "42501");
+      for (const name of ["record_beaten_floors", "group_memos"]) {
+        const { error } = await client.rpc(name, { p_user: player.id });
+        assert.equal(error?.code, "42501", name);
+      }
     }
     assert.deepEqual(await saved(player), start);
   });
@@ -1702,6 +1969,7 @@ describe("login check", { concurrency: false }, () => {
     upgradeGear: [STAPLER],
     sellItem: [STAPLER],
     takeBathroomBreak: [],
+    chooseShowcase: [["snake"]],
   };
   const open = (cookie, path = "/") =>
     fetch(`${APP}${path}`, { redirect: "manual", headers: cookie ? { Cookie: cookie } : {} });
@@ -1853,7 +2121,7 @@ describe("login check", { concurrency: false }, () => {
       const cookie = cookieFor({ ...player.session, user });
       const result = await act({ cookie }, name, ...args, victim.id, { id: victim.id });
       assert.equal(result.ok, true, `${name}: ${result.message.key}`);
-      assert.equal((await saved(player)).logs, 1, name);
+      assert.equal((await saved(player)).logs, name === "chooseShowcase" ? 0 : 1, name);
       assert.deepEqual(await saved(victim), start, name);
     }
   });
