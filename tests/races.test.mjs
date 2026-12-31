@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -92,6 +92,10 @@ async function newPlayer(changes = {}) {
   check(await admin.from("profiles").update({ xp_curve: 2, event: eventUsedUp(), achievements: ALL_EARNED, ...changes }).eq("id", user.id));
   return { id: user.id, client, session, cookie: cookieFor(session) };
 }
+
+const runSql = (sql) =>
+  execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"], { input: sql, stdio: "pipe" });
+const UPGRADE = readFileSync(new URL("../supabase/upgrade.sql", import.meta.url), "utf8");
 
 /** A token the stack really signed, for any player and expiry. */
 async function signed(id, exp) {
@@ -1123,10 +1127,7 @@ describe("gear", { concurrency: false }, () => {
     for (const player of [early, later, legend]) await owns(player, both);
     await owns(starter, [[STAPLER, 1]]);
 
-    const file = new URL("../supabase/upgrade.sql", import.meta.url).pathname;
-    const upgrade = () =>
-      execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
-    upgrade();
+    runSql(UPGRADE);
 
     const slots = ({ profile }) => [profile.equipped_weapon_id, profile.equipped_armor_id];
     const all = [early, later, legend, starter, counted, manager, champion];
@@ -1160,7 +1161,7 @@ describe("gear", { concurrency: false }, () => {
     assert.deepEqual(after[5].profile.boss_wins, beaten(5));
     assert.deepEqual(after[6].profile.boss_wins, beaten(10));
 
-    upgrade();
+    runSql(UPGRADE);
     assert.deepEqual(await Promise.all(all.map(saved)), after);
   });
 });
@@ -1447,6 +1448,61 @@ describe("achievements", { concurrency: false }, () => {
     assertPaidOnce(start, end, results);
     assert.equal(end.profile.counts.breaks, 150);
     assert.equal(end.profile.achievements.toilet.length, 2);
+  });
+
+  describe("with an older save function", { concurrency: false }, () => {
+    /** upgrade.sql of the last release without achievements. */
+    const older = execFileSync("git", ["show", "3ea4d61:supabase/upgrade.sql"], { encoding: "utf8" });
+    const signature = "public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)";
+    /** Waits until the API knows whether the save with achievements is there. */
+    async function apiSees(there) {
+      const nobody = { p_user: randomUUID(), p_version: 1, p_profile: {}, p_items: [], p_kind: "", p_message: "" };
+      for (let tries = 0; tries < 100; tries += 1) {
+        const { error } = await admin.rpc("commit_action", { ...nobody, p_achievements: {}, p_counts: {} });
+        if (there ? !error : error?.code === "PGRST202") return;
+        await sleep(100);
+      }
+      assert.fail("The API did not notice the change.");
+    }
+    after(async () => {
+      runSql(UPGRADE);
+      await apiSees(true);
+    });
+
+    test("an older upgrade.sql run after this one pays nothing twice", async () => {
+      runSql(older);
+      await apiSees(true);
+      for (const counts of [{ slack: 74 }, null]) {
+        const player = await fresh({ counts, cash: 20_000, nerve: 50, nerve_max: 50 });
+        if (!counts) await writeMemos(player, Array.from({ length: 74 }, () => JSON.stringify({ key: "crime.poop-break.success" })));
+        const start = await saved(player);
+        const results = await times(12, () => act(player, "commitCrime", "poop-break"));
+        for (let more = 0; more < 8; more += 1) results.push(await act(player, "commitCrime", "poop-break"));
+        const end = await saved(player);
+        assertPaidOnce(start, end, results);
+        assert.deepEqual(earnedIn(results).sort(), ["epf", "snake"]);
+        assert.deepEqual(Object.keys(end.profile.achievements).sort(), ["epf", "snake"]);
+      }
+    });
+
+    test("with only an older one, nothing is saved or paid", async () => {
+      runSql(`${older}\ndrop function ${signature};\nnotify pgrst, 'reload schema';`);
+      await apiSees(false);
+      const player = await fresh({ cash: 20_000, counts: { breaks: 9 } });
+      const start = await saved(player);
+      const results = await times(5, () => act(player, "takeBathroomBreak"));
+      results.push(await act(player, "buyItem", COFFEE));
+      for (const { ok, message, rewards } of results) {
+        assert.deepEqual([ok, message.key, rewards], [false, "err.databaseOutdated", undefined]);
+      }
+      assert.deepEqual(await saved(player), start);
+
+      runSql(UPGRADE);
+      await apiSees(true);
+      const again = await times(5, () => act(player, "takeBathroomBreak"));
+      assertPaidOnce(start, await saved(player), again);
+      assert.deepEqual(earnedIn(again).sort(), ["epf", "toilet"]);
+    });
   });
 
   test("reward cash does not earn the next one until another action", async () => {
@@ -1774,11 +1830,14 @@ describe("saving", () => {
       ...changes,
     });
 
+  const saveEarned = (client, player) =>
+    save(client, player, { p_achievements: {}, p_counts: {} });
+
   test("players cannot call commit_action", async () => {
     const player = await newPlayer();
     const start = await saved(player);
     for (const client of [player.client, createClient(API, ANON_KEY, { auth })]) {
-      for (const run of [save, commit]) {
+      for (const run of [save, commit, saveEarned]) {
         assert.equal((await run(client, player)).error?.code, "42501");
       }
       for (const name of ["record_beaten_floors", "group_memos"]) {

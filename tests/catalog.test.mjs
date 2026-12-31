@@ -93,7 +93,7 @@ describe("schema.sql and upgrade.sql agree", () => {
     const upgraded = functions(upgrade);
     // Only runs on sign-up and has not changed since the first install.
     installed.delete("handle_new_user()");
-    assert.equal([...installed.keys()].filter((name) => name.startsWith("commit_action(")).length, 2);
+    assert.equal([...installed.keys()].filter((name) => name.startsWith("commit_action(")).length, 3);
     assert.deepEqual([...upgraded.keys()].sort(), [...installed.keys()].sort());
     for (const [name, text] of installed) assert.equal(upgraded.get(name), text, name);
   });

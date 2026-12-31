@@ -281,10 +281,9 @@ begin
     payout_day = n.payout_day,
     event = n.event,
     boosts = n.boosts,
-    achievements = n.achievements,
     -- A server from before achievements does not count its memo. Empty makes the
     -- next action count them all again.
-    counts = case when p_profile ? 'counts' then n.counts end,
+    counts = null,
     updated_at = now()
   where id = p_user;
 
@@ -381,6 +380,40 @@ begin
 end;
 $$;
 
+-- Saves an action together with what it earned. The cash in p_profile already has
+-- the rewards in it, so they must be stored in the same transaction. They are
+-- arguments of their own because a commit_action from an older file does not take
+-- them: with only that one here, the save is refused instead of paying without a
+-- record. An older file also cannot replace this one.
+create or replace function public.commit_action(
+  p_user uuid,
+  p_version bigint,
+  p_profile jsonb,
+  p_items jsonb,
+  p_kind text,
+  p_message text,
+  p_achievements jsonb,
+  p_counts jsonb
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if not public.commit_action(p_user, p_version, p_profile, p_items, p_kind, p_message) then
+    return false;
+  end if;
+
+  update public.profiles set
+    achievements = p_achievements,
+    counts = p_counts
+  where id = p_user;
+
+  return true;
+end;
+$$;
+
 -- Every memo of one player, for counting. Memos that only differ in their numbers
 -- come back as one, with 0 for each number, so thousands of them stay a short
 -- list. minutes: when they were written, in minutes since midnight UTC.
@@ -408,12 +441,16 @@ revoke execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text
   from public, anon, authenticated;
 revoke execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   from public, anon, authenticated;
+revoke execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
+  from public, anon, authenticated;
 revoke execute on function public.record_beaten_floors(uuid) from public, anon, authenticated;
 revoke execute on function public.group_memos(uuid) from public, anon, authenticated;
 revoke execute on function public.bump_profile_version() from public, anon, authenticated;
 grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text)
   to service_role;
 grant execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
+  to service_role;
+grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text, jsonb, jsonb)
   to service_role;
 grant execute on function public.record_beaten_floors(uuid) to service_role;
 grant execute on function public.group_memos(uuid) to service_role;

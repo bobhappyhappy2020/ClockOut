@@ -271,10 +271,12 @@ export function blockedByStatus({
 
 /**
  * Saves the profile, the item changes and the memo together, or none of them.
- * Returns false when the player changed after `profile` was loaded.
+ * Returns false when the player changed after `profile` was loaded. What was
+ * earned goes apart from the profile, so that a database that cannot store it
+ * refuses the save. The profile's cash already has the rewards in it.
  */
 export async function commitAction(
-  profile: Profile,
+  { achievements, counts, ...profile }: Profile,
   kind: string,
   message: Message,
   items: ItemChange[] = [],
@@ -291,6 +293,8 @@ export async function commitAction(
     })),
     p_kind: kind,
     p_message: encodeMessage(message),
+    p_achievements: achievements,
+    p_counts: counts,
   });
   if (error) throw dbError(error);
   return data === true;
