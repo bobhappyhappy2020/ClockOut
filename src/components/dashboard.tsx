@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { AchievementToast } from "@/components/achievements";
 import {
   ActionContext,
   type ActionId,
@@ -24,11 +25,11 @@ import { toErrorMessage } from "@/i18n/errors";
 import { bossName } from "@/i18n/message";
 import { TRAIN_COST, TRAIN_HAPPY } from "@/lib/costs";
 import { DRINKS_PER_DAY } from "@/lib/items";
-import type { ActionEffects, ActionResult, GameSnapshot } from "@/lib/types";
+import type { ActionResult, GameSnapshot } from "@/lib/types";
 import { useLiveSnapshot } from "@/lib/use-live-snapshot";
 
 const COOLDOWN_MS = 700;
-const LEVEL_UP_MS = 5000;
+const TOAST_MS = 5000;
 
 /** The game numbers the area introductions mention. */
 const BLURB_PARAMS = { coffee: TRAIN_COST, happy: TRAIN_HAPPY, drinks: DRINKS_PER_DAY };
@@ -53,7 +54,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
   const [fightOpen, setFightOpen] = useState<"live" | "review" | null>(null);
   // Holds the bars and memos at their pre-fight values so the playback is not spoiled.
   const [held, setHeld] = useState<GameSnapshot | null>(null);
-  const [levelUp, setLevelUp] = useState<ActionEffects["levelUp"] | null>(null);
+  const [news, setNews] = useState<ActionResult | null>(null);
   const [, startTransition] = useTransition();
   const busy = useRef(false);
   const nonce = useRef(0);
@@ -64,10 +65,10 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
   useEffect(() => () => window.clearTimeout(cooldown.current), []);
 
   useEffect(() => {
-    if (!levelUp) return;
-    const timer = window.setTimeout(() => setLevelUp(null), LEVEL_UP_MS);
+    if (!news) return;
+    const timer = window.setTimeout(() => setNews(null), TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [levelUp]);
+  }, [news]);
 
   function settle(id: ActionId, result: ActionResult) {
     nonce.current += 1;
@@ -77,7 +78,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
       phase: "cooldown",
       feedback: { id, nonce: nonce.current, result },
     });
-    if (result.effects?.levelUp) setLevelUp(result.effects.levelUp);
+    if (result.effects?.levelUp || result.rewards) setNews(result);
     cooldown.current = window.setTimeout(() => {
       busy.current = false;
       setState((current) => ({ ...current, activeId: null, phase: "idle" }));
@@ -104,6 +105,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
   };
 
   const context = { state, run };
+  const levelUp = news?.effects?.levelUp;
   const View = AREA_VIEWS[tab];
   const fightFloor = fight?.result.fight?.floor ?? null;
   const fightBoss = useMemo(
@@ -162,6 +164,7 @@ export function Dashboard({ snapshot }: { snapshot: GameSnapshot }) {
             </div>
           </div>
         ) : null}
+        {news?.rewards ? <AchievementToast rewards={news.rewards} /> : null}
       </div>
       {fightOpen && fight?.result.fight ? (
         <FightModal

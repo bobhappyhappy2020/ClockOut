@@ -92,7 +92,10 @@ create table if not exists public.profiles (
   drop_misses jsonb not null default '{}',
   payout_day date,
   event jsonb not null default '{}',
-  boosts jsonb not null default '{}'
+  boosts jsonb not null default '{}',
+  achievements jsonb not null default '{}',
+  counts jsonb,
+  showcase jsonb not null default '[]'
 );
 
 -- `create table if not exists` skips columns on a database that already has the table.
@@ -107,7 +110,10 @@ alter table public.profiles
   add column if not exists drop_misses jsonb not null default '{}',
   add column if not exists payout_day date,
   add column if not exists event jsonb not null default '{}',
-  add column if not exists boosts jsonb not null default '{}';
+  add column if not exists boosts jsonb not null default '{}',
+  add column if not exists achievements jsonb not null default '{}',
+  add column if not exists counts jsonb,
+  add column if not exists showcase jsonb not null default '[]';
 
 alter table public.profiles alter column xp type bigint;
 
@@ -275,6 +281,10 @@ begin
     payout_day = n.payout_day,
     event = n.event,
     boosts = n.boosts,
+    achievements = n.achievements,
+    -- A server from before achievements does not count its memo. Empty makes the
+    -- next action count them all again.
+    counts = case when p_profile ? 'counts' then n.counts end,
     updated_at = now()
   where id = p_user;
 
@@ -371,18 +381,42 @@ begin
 end;
 $$;
 
+-- Every memo of one player, for counting. Memos that only differ in their numbers
+-- come back as one, with 0 for each number, so thousands of them stay a short
+-- list. minutes: when they were written, in minutes since midnight UTC.
+create or replace function public.group_memos(p_user uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(g)), '[]')
+  from (
+    select
+      regexp_replace(l.message, '\d+', '0', 'g') as memo,
+      count(*) as times,
+      jsonb_agg(distinct extract(epoch from l.created_at)::bigint / 60 % 1440) as minutes
+    from public.action_logs as l
+    where l.user_id = p_user
+    group by 1
+  ) as g;
+$$;
+
 -- Only the server may save. A player who could call this could set their own cash.
 revoke execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text)
   from public, anon, authenticated;
 revoke execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   from public, anon, authenticated;
 revoke execute on function public.record_beaten_floors(uuid) from public, anon, authenticated;
+revoke execute on function public.group_memos(uuid) from public, anon, authenticated;
 revoke execute on function public.bump_profile_version() from public, anon, authenticated;
 grant execute on function public.commit_action(uuid, bigint, jsonb, jsonb, text, text)
   to service_role;
 grant execute on function public.commit_action(uuid, bigint, jsonb, integer, integer, text, text)
   to service_role;
 grant execute on function public.record_beaten_floors(uuid) to service_role;
+grant execute on function public.group_memos(uuid) to service_role;
 
 -- Row Level Security: clients may read their own rows and public catalogs.
 -- They cannot write cash, bars, inventory, or logs. Mutations use the

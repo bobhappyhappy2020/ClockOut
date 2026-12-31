@@ -1,4 +1,5 @@
 import type { Message } from "@/i18n/message";
+import type { Counts } from "@/lib/memo-counts";
 
 /**
  * A perk is used up like a consumable. A valuable is only good for selling. A
@@ -229,6 +230,12 @@ export type Profile = {
   /** The last event that dropped something. Read it with `eventTally`. */
   event: Partial<EventTally>;
   boosts: Boosts;
+  /** When each achievement was earned and paid, by its id. One date for each border. */
+  achievements: Record<string, string[]>;
+  /** What the memos add up to. null until an action has counted the old ones. */
+  counts: Counts | null;
+  /** The achievements on the desk, by id. */
+  showcase: string[];
 };
 
 export type InventoryRow = {
@@ -365,6 +372,15 @@ export type FightReport = {
   log: Message[];
 };
 
+/** The achievements an action earned, and the cash they paid together. */
+export type Rewards = {
+  /** `borders` is how many it has now. `upgraded` means it already had one. */
+  earned: Array<{ id: string; borders: number; upgraded: boolean }>;
+  cash: number;
+  /** Credit for what the player did before achievements existed. */
+  past?: boolean;
+};
+
 export type ActionResult = {
   ok: boolean;
   message: Message;
@@ -372,4 +388,6 @@ export type ActionResult = {
   success?: boolean;
   effects?: ActionEffects;
   fight?: FightReport;
+  /** On top of `effects`, which only has what the action itself did. */
+  rewards?: Rewards;
 };

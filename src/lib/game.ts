@@ -2,6 +2,8 @@ import { encodeMessage, isMessageKey, type Message } from "@/i18n/message";
 import { isServiceRoleConfigured, isSupabaseConfigured } from "@/lib/config";
 import { clearLeftovers } from "@/lib/events";
 import type { Loot } from "@/lib/gear";
+import { showcaseRefusal } from "@/lib/achievements";
+import { type Counts, type MemoGroup, countGroups } from "@/lib/memo-counts";
 import { withChanges } from "@/lib/items";
 import { applyRegen, toCurrentCurve } from "@/lib/regen";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -17,7 +19,7 @@ import type {
 } from "@/lib/types";
 
 const PROFILE_COLUMNS =
-  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day, event, boosts";
+  "id, username, cash, xp, level, energy, energy_max, nerve, nerve_max, happy, happy_max, life, life_max, strength, defense, speed, dexterity, job_title, floor_unlocked, equipped_weapon_id, equipped_armor_id, energy_updated_at, nerve_updated_at, life_updated_at, jail_until, hospital_until, bathroom_ready_at, created_at, updated_at, version, xp_curve, boss_ready_at, drinks_today, drinks_day, boss_wins, drop_misses, payout_day, event, boosts, achievements, counts, showcase";
 
 function dbError(error: { message: string; hint?: string | null }): Error {
   return new Error(error.hint ? `${error.message} ${error.hint}` : error.message);
@@ -219,6 +221,37 @@ export async function loadMutablePlayer(userId: string): Promise<Player> {
     hospitalActive: regen.hospitalActive,
     now,
   };
+}
+
+/**
+ * Counts the memos from before achievements. Read after the profile: a memo
+ * saved in between moves its version on, so commitAction refuses the result.
+ */
+export async function countOldMemos(userId: string, items: Item[]): Promise<Counts> {
+  const { data, error } = await createServiceClient().rpc("group_memos", { p_user: userId });
+  if (error) throw dbError(error);
+  return countGroups(data as MemoGroup[], items);
+}
+
+/**
+ * Puts these achievements on the desk, or says why not. The only change saved
+ * without commit_action, because it is not an action and leaves no memo. It
+ * needs no version either: an achievement that is earned stays earned.
+ */
+export async function saveShowcase(userId: string, ids: string[]): Promise<Message | null> {
+  const admin = createServiceClient();
+  const { data, error } = await admin
+    .from("profiles")
+    .select("achievements")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw dbError(error);
+  if (!data) throw new Error("Profile not found.");
+  const refused = showcaseRefusal(data.achievements, ids);
+  if (refused) return refused;
+  const saved = await admin.from("profiles").update({ showcase: ids }).eq("id", userId);
+  if (saved.error) throw dbError(saved.error);
+  return null;
 }
 
 export async function loadBosses(): Promise<Boss[]> {

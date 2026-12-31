@@ -1351,6 +1351,16 @@ export const SPRITES = {
     ".yyhyyyppyyyyyy.",
     ".yyyyyyPPyyyyyy.",
   ],
+  "snake": ["............", ".mmmmm......", "mmkmmkm.....", "mmmmmmm.....", ".mmmmm......", "..pmmm......", ".p.pmmm.....", "....mmmm....", ".mmmmmmmmmm.", "mmlmmlmmlmmm", "MmmmmmmmmmmM", ".MMMMMMMMMM."],
+  "whale": ["......s.s...", ".....s.s.s..", ".......s....", "s.s...bbb...", "sbs.bbbbbbb.", ".b.bbbbbbbbb", ".bbbbbbbkbbb", ".bbbbbbbbbbb", "..bbbwwwwwww", "...bbwwwwww.", "....bbbbbb..", "............"],
+  "meeting-room": ["YYYYYYYYYYYY", "YbbbbbbbbbbY", "YbwwwwwwwwbY", "YbwprrrrwwbY", "YbwrrrrrrwbY", "YbwwwwwwwwbY", "YbbbbbbbbbbY", "YbbbbbbbbbbY", "YbbbbbbbbyyY", "YbbbbbbbbybY", "YbbbbbbbbbbY", "YbbbbbbbbbbY"],
+  "staff-pass": ["....p..p....", "....p..p....", ".....pp.....", "..gggkkggg..", "..wwwwwwww..", "..wrrrwggw..", "..whhhwwww..", "..whhhwggw..", "..wbbbwwww..", "..wwwwwwww..", "..mmmmmmmm..", "..mmmmmmmm.."],
+  "office-chair": ["...bbbbbb...", "..bbbbbbbb..", "..bbbbbbbb..", "..bbbbbbbb..", "..bbbbbbbb..", "g..bbbbbb..g", "gg........gg", ".BBBBBBBBBB.", ".BBBBBBBBBB.", ".....gg.....", "...gggggg...", "..k..kk..k.."],
+  "maggi": ["....s..s....", ".....s..s...", "....s..s....", ".........YY.", ".yhyhyhyYY..", "yhyhyhyYYhy.", "pppppppppppp", "pqpppppppppp", ".pwwpwwpwwp.", ".pppppppppp.", "..PPPPPPPP..", "...PPPPPP..."],
+  "lrt": ["..gggggggg..", ".wwwwwwwwww.", ".wkkkkkkkkw.", ".wkssksskkw.", ".wkssksskkw.", ".wkkkkkkkkw.", ".wwwwwwwwww.", ".pppppppppp.", ".wywwwwwwyw.", ".wwwwwwwwww.", "..gg....gg..", ".gg......gg."],
+  "trophy": ["..yyyyyyyy..", "yyyhyyyyyyyy", "y.yhyyyyyy.y", "y.yhyyyyyy.y", ".yyyyyyyyyy.", "...yyyyyy...", "....yyyy....", ".....YY.....", ".....YY.....", "...rrrrrr...", "..rrryyrrr..", "..rrrrrrrr.."],
+  "check": [".........kk", "........kkk", ".......kkk.", "kk....kkk..", "kkk..kkk...", ".kkkkkk....", "..kkkk.....", "...kk......"],
+  "plus": ["...ww...", "...ww...", "...ww...", "wwwwwwww", "wwwwwwww", "...ww...", "...ww...", "...ww..."],
 } as const satisfies Record<string, readonly string[]>;
 
 export type SpriteName = keyof typeof SPRITES;

@@ -69,7 +69,7 @@ Same-email accounts: leave Supabase automatic identity linking enabled so Email/
 - Lazy regen (`src/lib/regen.ts`) is applied from stored timestamps on every read and before every mutation. Page loads only display it; actions save it.
 - Every action saves through the `commit_action` database function: profile, any number of item changes and memo together, or nothing. It refuses if the player changed since they were loaded (`profiles.version`), and the action starts again from the fresh row. Only `service_role` can execute it.
 - Leaving the Burnout Ward or HR Detention is one action, `escapeLockout`: it uses an owned Fake MC or Efficient Pill, or buys and uses one in the same save. The button sends the end time of the lockout it was shown for, so a late click is refused instead of paying for a lockout that is already over.
-- To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly.
+- To add an action, use `takeTurn` in `src/app/actions.ts` and return what to save. Do not write to the tables directly. If it can earn [achievements](#achievements), they follow from its memo and the profile.
 
 ## Bars
 
@@ -148,6 +148,27 @@ To run an event again, add its dates for that year. To add a new one:
 3. Add each new item as in [Bosses, gear and drops](#bosses-gear-and-drops), with `sold` false and no `floor`. A box needs its text and a sprite, but no row.
 
 The SQL only adds the items. Nothing starts before the dates in the code say so.
+
+## Achievements
+
+`ACHIEVEMENTS` in `src/lib/achievements.ts` is the whole list: what each one counts, its goal, its icon and its rarity. The server and the page read the same list, and only the server decides what is earned.
+
+- **Rarity or border:** an achievement has one goal and a rarity, or three goals for bronze, silver and gold. Never both. `CASH` in the same file says what each rarity and border pays.
+- **When it is paid:** `takeTurn` checks the whole list after every action. The date goes into `profiles.achievements` in the same save as the cash and the action, and a date means it is paid. The list is checked before the cash is added, so a reward never earns the next one in the same action.
+- **What it counts:** most look at the profile and the gear. What only the memos remember is in `profiles.counts`, and `countMemo` in `src/lib/memo-counts.ts` is the one place that says what a memo counts as.
+- **Past play:** `counts` is empty until a player's next action, which counts all their old memos once and pays what they add up to. `group_memos` in the database sends equal memos as one, so thousands stay fast. A save by a server from before achievements empties `counts` again, and the next action counts from the start. Nothing is paid twice, because the dates stay.
+- **The desk:** `profiles.showcase` holds up to five earned ones. `chooseShowcase` is the only change that is not saved by `commit_action`, because it is not an action and leaves no memo.
+- **Changing a goal or an amount** only affects players who have not earned it yet.
+
+To add an achievement:
+
+1. Add a line to `ACHIEVEMENTS`: `single` with a rarity, or `tiered` with three goals.
+2. Add `achievement.<id>.name` and `achievement.<id>.how` in both languages. `{n}` is the goal. A secret one also needs `.hint`, and one with a gold icon needs `.gold`, its name from then on.
+3. Add its sprite to `src/components/pixel-sprites.ts`, or use one that is there.
+4. If it counts something new, give its memo a line in `countMemo`. Old memos only count towards it after `update public.profiles set counts = null;`. That is always safe: the next action counts all memos again, and nothing is paid twice.
+5. Add its case to `tests/achievements.test.mjs`: just enough, and just too little.
+
+`tests/achievements.test.mjs` fails when a text, an icon or a case is missing. It also checks what the whole list pays, because the balance was worked out with that total.
 
 ## Slack Off
 

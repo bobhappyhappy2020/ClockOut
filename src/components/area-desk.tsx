@@ -1,11 +1,11 @@
 "use client";
 
 import { takeBathroomBreak } from "@/app/actions";
+import { Achievements } from "@/components/achievements";
 import { ActionButton, ActionFeedback } from "@/components/action-button";
 import { useLanguage } from "@/components/language-provider";
 import { formatNumber } from "@/i18n/number";
 import { Loadout } from "@/components/loadout";
-import { MemoList } from "@/components/memo-list";
 import { PlayerBadge } from "@/components/office-nav";
 import { PixelIcon } from "@/components/pixel-icons";
 import { topFloor } from "@/lib/bosses";
@@ -56,7 +56,7 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
         </ul>
       </section>
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <section className="card flex flex-col">
+        <section className="card flex flex-col lg:col-span-2">
           <h2 className="label">{t("desk.breakTitle")}</h2>
           <div className="mt-3 mb-4 flex items-center gap-3">
             <span className="sprite-tile">
@@ -92,11 +92,8 @@ export function AreaDesk({ game }: { game: LiveSnapshot }) {
           <h2 className="label mb-3">{t("rail.loadout")}</h2>
           <Loadout game={game} />
         </section>
-        <section className="sticky-note md:col-span-2 lg:col-span-1">
-          <h2 className="label">{t("desk.memos")}</h2>
-          <MemoList logs={game.logs} now={game.now} />
-        </section>
       </div>
+      <Achievements game={game} />
     </div>
   );
 }

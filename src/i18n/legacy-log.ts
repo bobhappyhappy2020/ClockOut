@@ -104,9 +104,14 @@ function keepSavedNames(message: Message): Message {
   return { ...message, refs: Object.fromEntries(refs), more: message.more?.map(keepSavedNames) };
 }
 
-export function renderLog(lang: Lang, text: string): string {
+/** A memo of any age as a message, or null when it is none the game ever wrote. */
+export function readLog(text: string): Message | null {
   const saved = decodeMessage(text);
-  const message = saved ? keepSavedNames(saved) : parseLegacyLog(text);
+  return saved ? keepSavedNames(saved) : parseLegacyLog(text);
+}
+
+export function renderLog(lang: Lang, text: string): string {
+  const message = readLog(text);
   if (message) return renderMessage(lang, message);
   return text.replace(/\s*\([^)]*[\u4e00-\u9fff][^)]*\)/g, "");
 }

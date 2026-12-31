@@ -6,20 +6,12 @@ import { formatDate, formatTime } from "@/i18n/time";
 import { gameDay } from "@/lib/game-day";
 import type { ActionLog } from "@/lib/types";
 
-export function MemoList({
-  logs,
-  now,
-  limit,
-}: {
-  logs: ActionLog[];
-  now: number;
-  limit?: number;
-}) {
+export function MemoList({ logs, now }: { logs: ActionLog[]; now: number }) {
   const { lang, t } = useLanguage();
   if (logs.length === 0) return <p>{t("rail.noMemos")}</p>;
   return (
     <ol className="memo-list">
-      {logs.slice(0, limit).map((log) => {
+      {logs.map((log) => {
         const at = Date.parse(log.created_at);
         return (
           <li key={log.id}>
